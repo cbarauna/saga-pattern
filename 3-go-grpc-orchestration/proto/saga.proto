@@ -1,0 +1,61 @@
+syntax = "proto3";
+
+package saga;
+
+option go_package = "saga-grpc-orchestration/proto;proto";
+
+service OrderService {
+  rpc CreateOrder (CreateOrderRequest) returns (OrderResponse);
+  rpc ConfirmOrder (OrderIdRequest) returns (OrderResponse);
+  rpc CancelOrder (OrderIdRequest) returns (OrderResponse);
+}
+
+service InventoryService {
+  rpc ReserveStock (InventoryRequest) returns (InventoryResponse);
+  rpc ReleaseStock (InventoryRequest) returns (InventoryResponse);
+}
+
+service PaymentService {
+  rpc ChargePayment (ChargePaymentRequest) returns (PaymentResponse);
+}
+
+message CreateOrderRequest {
+  string order_id = 1;
+  string product_id = 2;
+  int32 quantity = 3;
+  double amount = 4;
+}
+
+message OrderIdRequest {
+  string order_id = 1;
+}
+
+message OrderResponse {
+  string order_id = 1;
+  string status = 2;
+  string message = 3;
+}
+
+message InventoryRequest {
+  string order_id = 1;
+  string product_id = 2;
+  int32 quantity = 3;
+}
+
+message InventoryResponse {
+  bool success = 1;
+  int32 available_stock = 2;
+  string message = 3;
+}
+
+message ChargePaymentRequest {
+  string order_id = 1;
+  double amount = 2;
+  bool simulate_payment_failure = 3;
+}
+
+message PaymentResponse {
+  bool success = 1;
+  string status = 2;
+  string message = 3;
+}
