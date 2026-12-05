@@ -24,3 +24,9 @@ Variáveis opcionais:
 
 Um checkout pendente retorna HTTP 202 e status `AWAITING_RISK`. O pagamento só é chamado depois do webhook aprovado.
 
+## OpenAPI
+
+- Swagger UI: [http://localhost:8081/docs](http://localhost:8081/docs)
+- JSON: [http://localhost:8081/openapi](http://localhost:8081/openapi)
+- YAML: [http://localhost:8081/openapi.yaml](http://localhost:8081/openapi.yaml)
+

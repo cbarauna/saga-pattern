@@ -12,6 +12,7 @@ func main() {
 	service := domain.NewRiskAnalysisService()
 	mux := http.NewServeMux()
 	infrastructure.NewHTTPHandler(service).RegisterRoutes(mux)
+	registerOpenAPIRoutes(mux)
 
 	log.Println("risk-service HTTP listening on :8102")
 	if err := http.ListenAndServe(":8102", mux); err != nil {

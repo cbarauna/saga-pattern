@@ -23,3 +23,9 @@ Exemplo de webhook:
 
 A correlação pendente permanece em memória até o callback ser entregue com sucesso.
 
+## OpenAPI
+
+- Swagger UI: [http://localhost:8084/docs](http://localhost:8084/docs)
+- JSON: [http://localhost:8084/openapi](http://localhost:8084/openapi)
+- YAML: [http://localhost:8084/openapi.yaml](http://localhost:8084/openapi.yaml)
+

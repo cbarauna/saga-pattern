@@ -23,3 +23,9 @@ mvn spring-boot:run
 
 Pedidos pendentes ficam correlacionados em memória pelo `orderId`.
 
+## OpenAPI
+
+- Swagger UI: [http://localhost:8094/docs](http://localhost:8094/docs)
+- JSON: [http://localhost:8094/openapi](http://localhost:8094/openapi)
+- YAML: [http://localhost:8094/openapi.yaml](http://localhost:8094/openapi.yaml)
+

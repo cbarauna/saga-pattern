@@ -22,3 +22,9 @@ mvn spring-boot:run
 - `payment.completed` → `CONFIRMED`
 - `inventory.failed`, `risk.rejected` ou `payment.failed` → `CANCELLED`
 
+## OpenAPI
+
+- Swagger UI: [http://localhost:8091/docs](http://localhost:8091/docs)
+- JSON: [http://localhost:8091/openapi](http://localhost:8091/openapi)
+- YAML: [http://localhost:8091/openapi.yaml](http://localhost:8091/openapi.yaml)
+

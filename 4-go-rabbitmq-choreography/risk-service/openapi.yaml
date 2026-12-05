@@ -1,0 +1,72 @@
+openapi: 3.1.0
+info:
+  title: Risk service API
+  version: 1.0.0
+  description: Receives delayed bureau decisions and publishes the final risk event in the Go choreography.
+servers:
+  - url: /
+security: []
+tags:
+  - name: Risk
+    description: Delayed risk decisions received from the bureau.
+paths:
+  /risk/webhook:
+    post:
+      tags: [Risk]
+      summary: Receive a delayed bureau result
+      description: Publishes risk.approved or risk.rejected for a pending order.
+      operationId: receiveRiskWebhook
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookRequest'
+      responses:
+        '200':
+          description: Final risk event published
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SagaEvent'
+        '400':
+          description: Invalid JSON payload
+        '404':
+          description: Pending risk analysis not found
+        '502':
+          description: RabbitMQ publish failed
+components:
+  schemas:
+    WebhookRequest:
+      type: object
+      required: [orderId, approved]
+      properties:
+        orderId:
+          type: string
+        approved:
+          type: boolean
+        reason:
+          type: string
+    SagaEvent:
+      type: object
+      required: [orderId, productId, quantity, amount]
+      properties:
+        orderId:
+          type: string
+        productId:
+          type: string
+        quantity:
+          type: integer
+          format: int32
+        amount:
+          type: number
+          format: double
+        simulatePaymentFailure:
+          type: boolean
+        simulateRiskPending:
+          type: boolean
+        simulateRiskRejection:
+          type: boolean
+        reason:
+          type: string
+

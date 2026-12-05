@@ -23,3 +23,9 @@ go run .
 
 A correlação é mantida em memória pelo `orderId`.
 
+## OpenAPI
+
+- Swagger UI: [http://localhost:8112/docs](http://localhost:8112/docs)
+- YAML: [http://localhost:8112/openapi.yaml](http://localhost:8112/openapi.yaml)
+- Fonte versionada: [`openapi.yaml`](./openapi.yaml)
+

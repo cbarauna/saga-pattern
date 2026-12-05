@@ -17,3 +17,9 @@ go run .
 
 O callback padrão do cenário é `http://localhost:8101/orders/risk-webhook`. Correlações pendentes ficam em memória.
 
+## OpenAPI
+
+- Swagger UI: [http://localhost:8102/docs](http://localhost:8102/docs)
+- YAML: [http://localhost:8102/openapi.yaml](http://localhost:8102/openapi.yaml)
+- Fonte versionada: [`openapi.yaml`](./openapi.yaml)
+

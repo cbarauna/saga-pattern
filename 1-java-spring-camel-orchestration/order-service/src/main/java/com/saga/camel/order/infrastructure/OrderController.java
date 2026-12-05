@@ -7,6 +7,10 @@ import com.saga.camel.order.application.RiskCallbackRequest;
 import com.saga.camel.order.domain.Order;
 import com.saga.camel.order.domain.OrderRepository;
 import com.saga.camel.order.domain.OrderStatus;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.apache.camel.ProducerTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -14,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/orders")
+@Tag(name = "Orders", description = "Checkout saga entry point and order state")
 public class OrderController {
 
     private final ProducerTemplate producerTemplate;
@@ -31,6 +36,12 @@ public class OrderController {
     }
 
     @PostMapping("/checkout")
+    @Operation(summary = "Start checkout", description = "Runs the saga until completion, failure or a pending risk decision.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Checkout confirmed"),
+            @ApiResponse(responseCode = "202", description = "Checkout waiting for the risk webhook"),
+            @ApiResponse(responseCode = "422", description = "Checkout rejected and compensated")
+    })
     public ResponseEntity<CheckoutResponse> checkout(@RequestBody CheckoutRequest request) {
         try {
             producerTemplate.requestBody("direct:checkoutSaga", request);
@@ -60,6 +71,11 @@ public class OrderController {
     }
 
     @PostMapping("/risk-webhook")
+    @Operation(summary = "Resume checkout after risk decision", description = "Internal callback used by risk-service for a delayed bureau response.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Webhook processed; inspect the response status for the business outcome"),
+            @ApiResponse(responseCode = "404", description = "No pending analysis exists for the order")
+    })
     public ResponseEntity<CheckoutResponse> riskWebhook(@RequestBody RiskCallbackRequest callback) {
         return pendingRiskStore.remove(callback.orderId())
                 .map(request -> continueAfterRisk(request, callback))
@@ -98,6 +114,11 @@ public class OrderController {
     }
 
     @GetMapping("/{orderId}")
+    @Operation(summary = "Get order", description = "Returns the current in-memory state of an order.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Order found"),
+            @ApiResponse(responseCode = "404", description = "Order not found")
+    })
     public ResponseEntity<Order> getOrder(@PathVariable String orderId) {
         return orderRepository.findById(orderId)
                 .map(ResponseEntity::ok)

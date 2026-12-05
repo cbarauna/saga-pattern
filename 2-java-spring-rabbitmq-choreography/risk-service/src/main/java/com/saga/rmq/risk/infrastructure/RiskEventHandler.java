@@ -4,6 +4,10 @@ import com.saga.rmq.risk.application.RiskStatus;
 import com.saga.rmq.risk.application.RiskWebhookRequest;
 import com.saga.rmq.risk.application.SagaEvent;
 import com.saga.rmq.risk.domain.RiskAnalysisService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
@@ -16,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/risk")
+@Tag(name = "Risk", description = "Asynchronous bureau webhook for the choreographed saga")
 public class RiskEventHandler {
 
     private static final Logger log = LoggerFactory.getLogger(RiskEventHandler.class);
@@ -40,6 +45,11 @@ public class RiskEventHandler {
     }
 
     @PostMapping("/webhook")
+    @Operation(summary = "Receive bureau webhook", description = "Publishes risk.approved or risk.rejected for a pending order.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Final risk event published"),
+            @ApiResponse(responseCode = "404", description = "No pending analysis exists for the order")
+    })
     public ResponseEntity<SagaEvent> webhook(@RequestBody RiskWebhookRequest request) {
         return service.removePending(request.orderId())
                 .map(event -> {

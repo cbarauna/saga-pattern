@@ -13,3 +13,9 @@ risk:
   service:
     url: ${RISK_SERVICE_URL:http://localhost:8084}
   callback-url: ${RISK_CALLBACK_URL:http://localhost:8081/orders/risk-webhook}
+
+springdoc:
+  api-docs:
+    path: /openapi
+  swagger-ui:
+    path: /docs

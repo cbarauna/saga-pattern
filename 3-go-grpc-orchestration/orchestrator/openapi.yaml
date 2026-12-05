@@ -1,0 +1,136 @@
+openapi: 3.1.0
+info:
+  title: Saga orchestrator API
+  version: 1.0.0
+  description: Coordinates order, inventory, risk and payment in the Go gRPC orchestration scenario.
+servers:
+  - url: /
+security: []
+tags:
+  - name: Orders
+    description: Checkout saga operations.
+  - name: Risk callbacks
+    description: Internal continuation endpoint for delayed bureau decisions.
+paths:
+  /orders/checkout:
+    post:
+      tags: [Orders]
+      summary: Start checkout
+      description: Runs the saga until confirmation, compensation or a pending risk decision.
+      operationId: startCheckout
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckoutRequest'
+            examples:
+              pendingRisk:
+                value:
+                  orderId: ord-go-grpc-001
+                  productId: PS5
+                  quantity: 1
+                  amount: 3500
+                  simulatePaymentFailure: false
+                  simulateRiskPending: true
+                  simulateRiskRejection: false
+      responses:
+        '200':
+          description: Checkout confirmed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutResponse'
+        '202':
+          description: Checkout is waiting for the risk webhook
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutResponse'
+        '400':
+          description: Invalid JSON payload
+        '422':
+          description: Checkout rejected and compensated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutResponse'
+  /orders/risk-webhook:
+    post:
+      tags: [Risk callbacks]
+      summary: Resume checkout after a delayed risk decision
+      operationId: resumeCheckoutAfterRisk
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RiskCallbackRequest'
+      responses:
+        '200':
+          description: Risk approved and checkout resumed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutResponse'
+        '400':
+          description: Invalid JSON payload
+        '404':
+          description: Pending risk analysis not found
+        '422':
+          description: Risk rejected or a later checkout step failed and was compensated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutResponse'
+components:
+  schemas:
+    CheckoutRequest:
+      type: object
+      required: [orderId, productId, quantity, amount]
+      properties:
+        orderId:
+          type: string
+          examples: [ord-go-grpc-001]
+        productId:
+          type: string
+          examples: [PS5]
+        quantity:
+          type: integer
+          format: int32
+          minimum: 1
+        amount:
+          type: number
+          format: double
+          exclusiveMinimum: 0
+        simulatePaymentFailure:
+          type: boolean
+          default: false
+        simulateRiskPending:
+          type: boolean
+          default: false
+        simulateRiskRejection:
+          type: boolean
+          default: false
+    CheckoutResponse:
+      type: object
+      required: [orderId, status, message]
+      properties:
+        orderId:
+          type: string
+        status:
+          type: string
+          enum: [AWAITING_RISK, CONFIRMED, CANCELLED]
+        message:
+          type: string
+    RiskCallbackRequest:
+      type: object
+      required: [orderId, approved]
+      properties:
+        orderId:
+          type: string
+        approved:
+          type: boolean
+        reason:
+          type: string
+

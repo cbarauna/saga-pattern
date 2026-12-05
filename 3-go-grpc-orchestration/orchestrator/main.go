@@ -42,6 +42,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	infrastructure.NewHTTPHandler(orchestrator).RegisterRoutes(mux)
+	registerOpenAPIRoutes(mux)
 
 	log.Println("orchestrator HTTP listening on :8101")
 	if err := http.ListenAndServe(":8101", mux); err != nil {

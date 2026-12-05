@@ -19,3 +19,9 @@ mvn spring-boot:run
 
 O produto `PS5` começa com cinco unidades. `GET /inventory/{productId}` mostra o saldo atual.
 
+## OpenAPI
+
+- Swagger UI: [http://localhost:8092/docs](http://localhost:8092/docs)
+- JSON: [http://localhost:8092/openapi](http://localhost:8092/openapi)
+- YAML: [http://localhost:8092/openapi.yaml](http://localhost:8092/openapi.yaml)
+

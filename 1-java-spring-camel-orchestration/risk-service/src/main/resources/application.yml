@@ -4,3 +4,9 @@ server:
 spring:
   application:
     name: camel-risk-service
+
+springdoc:
+  api-docs:
+    path: /openapi
+  swagger-ui:
+    path: /docs

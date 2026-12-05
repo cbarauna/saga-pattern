@@ -16,3 +16,9 @@ mvn spring-boot:run
 
 Este serviço nunca é chamado enquanto o pedido está em `AWAITING_RISK`.
 
+## OpenAPI
+
+- Swagger UI: [http://localhost:8083/docs](http://localhost:8083/docs)
+- JSON: [http://localhost:8083/openapi](http://localhost:8083/openapi)
+- YAML: [http://localhost:8083/openapi.yaml](http://localhost:8083/openapi.yaml)
+

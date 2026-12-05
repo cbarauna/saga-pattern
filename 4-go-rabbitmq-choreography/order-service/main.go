@@ -46,6 +46,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	infrastructure.NewHTTPHandler(sagaHandler).RegisterRoutes(mux)
+	registerOpenAPIRoutes(mux)
 
 	log.Println("order-service HTTP listening on :8111 (RabbitMQ choreography)")
 	if err := http.ListenAndServe(":8111", mux); err != nil {

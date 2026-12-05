@@ -27,6 +27,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	infrastructure.NewHTTPHandler(handler).RegisterRoutes(mux)
+	registerOpenAPIRoutes(mux)
 	log.Println("risk-service RabbitMQ worker and webhook HTTP listening on :8112")
 	if err := http.ListenAndServe(":8112", mux); err != nil {
 		log.Fatalf("[risk-service] failed to serve HTTP: %v", err)

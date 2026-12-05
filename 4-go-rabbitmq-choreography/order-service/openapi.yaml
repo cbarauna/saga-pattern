@@ -1,0 +1,100 @@
+openapi: 3.1.0
+info:
+  title: Order service API
+  version: 1.0.0
+  description: Starts and queries the event-driven checkout in the Go RabbitMQ choreography scenario.
+servers:
+  - url: /
+security: []
+tags:
+  - name: Orders
+    description: Start and query the asynchronous checkout.
+paths:
+  /orders/checkout:
+    post:
+      tags: [Orders]
+      summary: Start checkout
+      description: Creates a pending order and publishes order.created.
+      operationId: startCheckout
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckoutRequest'
+      responses:
+        '202':
+          description: Order accepted for asynchronous processing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          description: Invalid request
+  /orders/{orderId}:
+    get:
+      tags: [Orders]
+      summary: Get order
+      description: Returns the state updated asynchronously by saga events.
+      operationId: getOrder
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Order found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '404':
+          description: Order not found
+components:
+  schemas:
+    CheckoutRequest:
+      type: object
+      required: [orderId, productId, quantity, amount]
+      properties:
+        orderId:
+          type: string
+        productId:
+          type: string
+          examples: [PS5]
+        quantity:
+          type: integer
+          format: int32
+          minimum: 1
+        amount:
+          type: number
+          format: double
+          exclusiveMinimum: 0
+        simulatePaymentFailure:
+          type: boolean
+          default: false
+        simulateRiskPending:
+          type: boolean
+          default: false
+        simulateRiskRejection:
+          type: boolean
+          default: false
+    Order:
+      type: object
+      required: [orderId, productId, quantity, amount, status]
+      properties:
+        orderId:
+          type: string
+        productId:
+          type: string
+        quantity:
+          type: integer
+          format: int32
+        amount:
+          type: number
+          format: double
+        status:
+          type: string
+          enum: [PENDING, AWAITING_RISK, CONFIRMED, CANCELLED]
+

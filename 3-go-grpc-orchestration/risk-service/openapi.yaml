@@ -1,0 +1,100 @@
+openapi: 3.1.0
+info:
+  title: Risk service API
+  version: 1.0.0
+  description: Simulates immediate bureau decisions and delivers delayed results to the saga orchestrator.
+servers:
+  - url: /
+security: []
+tags:
+  - name: Risk
+    description: Immediate analysis and delayed bureau results.
+paths:
+  /risk/analyze:
+    post:
+      tags: [Risk]
+      summary: Analyze checkout risk
+      operationId: analyzeRisk
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnalysisRequest'
+      responses:
+        '200':
+          description: Immediate or pending risk decision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalysisResponse'
+        '400':
+          description: Invalid JSON payload
+  /risk/webhook:
+    post:
+      tags: [Risk]
+      summary: Receive a delayed bureau result
+      description: Forwards the result to the callback URL stored during analysis.
+      operationId: receiveRiskWebhook
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookRequest'
+      responses:
+        '200':
+          description: Result delivered to the orchestrator
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalysisResponse'
+        '400':
+          description: Invalid JSON payload
+        '404':
+          description: Pending risk analysis not found
+        '502':
+          description: Callback delivery failed
+components:
+  schemas:
+    AnalysisRequest:
+      type: object
+      required: [orderId, amount, callbackUrl]
+      properties:
+        orderId:
+          type: string
+        amount:
+          type: number
+          format: double
+          exclusiveMinimum: 0
+        simulateRiskPending:
+          type: boolean
+          default: false
+        simulateRiskRejection:
+          type: boolean
+          default: false
+        callbackUrl:
+          type: string
+          format: uri
+    AnalysisResponse:
+      type: object
+      required: [orderId, status, reason]
+      properties:
+        orderId:
+          type: string
+        status:
+          type: string
+          enum: [APPROVED, REJECTED, PENDING]
+        reason:
+          type: string
+    WebhookRequest:
+      type: object
+      required: [orderId, approved]
+      properties:
+        orderId:
+          type: string
+        approved:
+          type: boolean
+        reason:
+          type: string
+

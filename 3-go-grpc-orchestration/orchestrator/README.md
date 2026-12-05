@@ -24,3 +24,9 @@ Variáveis opcionais:
 
 Uma resposta de risco pendente é guardada em memória e retorna HTTP 202 com `AWAITING_RISK`. O webhook retoma cobrança e confirmação ou executa estoque/pedido como compensação.
 
+## OpenAPI
+
+- Swagger UI: [http://localhost:8101/docs](http://localhost:8101/docs)
+- YAML: [http://localhost:8101/openapi.yaml](http://localhost:8101/openapi.yaml)
+- Fonte versionada: [`openapi.yaml`](./openapi.yaml)
+

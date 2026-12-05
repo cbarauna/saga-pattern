@@ -18,3 +18,9 @@ mvn spring-boot:run
 
 O orquestrador registra `release` como compensação. Rejeição de risco ou falha de pagamento depois da reserva devolve o estoque.
 
+## OpenAPI
+
+- Swagger UI: [http://localhost:8082/docs](http://localhost:8082/docs)
+- JSON: [http://localhost:8082/openapi](http://localhost:8082/openapi)
+- YAML: [http://localhost:8082/openapi.yaml](http://localhost:8082/openapi.yaml)
+

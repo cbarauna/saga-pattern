@@ -40,6 +40,26 @@ Se o estoque, a análise de risco ou o pagamento falhar, o pedido é cancelado e
 
 Os cenários usam armazenamento em memória thread-safe e começam com cinco unidades do produto `PS5`. Não há dependência de banco de dados.
 
+## Documentação OpenAPI
+
+Cada serviço HTTP publica documentação interativa em `/docs`.
+
+| Serviço | Swagger UI | Especificação |
+| --- | --- | --- |
+| Java + Camel: order | [localhost:8081/docs](http://localhost:8081/docs) | [localhost:8081/openapi.yaml](http://localhost:8081/openapi.yaml) |
+| Java + Camel: inventory | [localhost:8082/docs](http://localhost:8082/docs) | [localhost:8082/openapi.yaml](http://localhost:8082/openapi.yaml) |
+| Java + Camel: payment | [localhost:8083/docs](http://localhost:8083/docs) | [localhost:8083/openapi.yaml](http://localhost:8083/openapi.yaml) |
+| Java + Camel: risk | [localhost:8084/docs](http://localhost:8084/docs) | [localhost:8084/openapi.yaml](http://localhost:8084/openapi.yaml) |
+| Java + RabbitMQ: order | [localhost:8091/docs](http://localhost:8091/docs) | [localhost:8091/openapi.yaml](http://localhost:8091/openapi.yaml) |
+| Java + RabbitMQ: inventory | [localhost:8092/docs](http://localhost:8092/docs) | [localhost:8092/openapi.yaml](http://localhost:8092/openapi.yaml) |
+| Java + RabbitMQ: risk | [localhost:8094/docs](http://localhost:8094/docs) | [localhost:8094/openapi.yaml](http://localhost:8094/openapi.yaml) |
+| Go + gRPC: orchestrator | [localhost:8101/docs](http://localhost:8101/docs) | [localhost:8101/openapi.yaml](http://localhost:8101/openapi.yaml) |
+| Go + gRPC: risk | [localhost:8102/docs](http://localhost:8102/docs) | [localhost:8102/openapi.yaml](http://localhost:8102/openapi.yaml) |
+| Go + RabbitMQ: order | [localhost:8111/docs](http://localhost:8111/docs) | [localhost:8111/openapi.yaml](http://localhost:8111/openapi.yaml) |
+| Go + RabbitMQ: risk | [localhost:8112/docs](http://localhost:8112/docs) | [localhost:8112/openapi.yaml](http://localhost:8112/openapi.yaml) |
+
+Nos serviços Java, o documento também está disponível em JSON em `/openapi`. Os contratos gRPC continuam definidos em [`saga.proto`](./3-go-grpc-orchestration/proto/saga.proto), enquanto os workers sem endpoints HTTP são documentados pelos eventos consumidos e publicados.
+
 ## Modos da análise de risco
 
 O payload do checkout possui dois controles para demonstrar o comportamento do bureau:

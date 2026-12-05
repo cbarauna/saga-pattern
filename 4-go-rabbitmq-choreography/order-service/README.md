@@ -22,3 +22,9 @@ go run .
 - `payment.completed` → `CONFIRMED`
 - `inventory.failed`, `risk.rejected` ou `payment.failed` → `CANCELLED`
 
+## OpenAPI
+
+- Swagger UI: [http://localhost:8111/docs](http://localhost:8111/docs)
+- YAML: [http://localhost:8111/openapi.yaml](http://localhost:8111/openapi.yaml)
+- Fonte versionada: [`openapi.yaml`](./openapi.yaml)
+
