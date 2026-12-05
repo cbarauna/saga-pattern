@@ -13,6 +13,8 @@ mvn spring-boot:run
 
 Variáveis opcionais:
 
+- `INVENTORY_SERVICE_URL`: padrão `http://localhost:8082`
+- `PAYMENT_SERVICE_URL`: padrão `http://localhost:8083`
 - `RISK_SERVICE_URL`: padrão `http://localhost:8084`
 - `RISK_CALLBACK_URL`: padrão `http://localhost:8081/orders/risk-webhook`
 

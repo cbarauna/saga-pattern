@@ -2,6 +2,8 @@ server:
   port: 8082
 
 spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
   application:
     name: camel-inventory-service
 
@@ -10,3 +12,18 @@ springdoc:
     path: /openapi
   swagger-ui:
     path: /docs
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true

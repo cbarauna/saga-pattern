@@ -19,17 +19,23 @@ public class CheckoutSagaRoute extends RouteBuilder {
 
     private final OrderRepository orderRepository;
     private final PendingRiskStore pendingRiskStore;
+    private final String inventoryServiceUrl;
+    private final String paymentServiceUrl;
     private final String riskServiceUrl;
     private final String riskCallbackUrl;
 
     public CheckoutSagaRoute(
             OrderRepository orderRepository,
             PendingRiskStore pendingRiskStore,
+            @Value("${inventory.service.url}") String inventoryServiceUrl,
+            @Value("${payment.service.url}") String paymentServiceUrl,
             @Value("${risk.service.url}") String riskServiceUrl,
             @Value("${risk.callback-url}") String riskCallbackUrl
     ) {
         this.orderRepository = orderRepository;
         this.pendingRiskStore = pendingRiskStore;
+        this.inventoryServiceUrl = inventoryServiceUrl;
+        this.paymentServiceUrl = paymentServiceUrl;
         this.riskServiceUrl = riskServiceUrl;
         this.riskCallbackUrl = riskCallbackUrl;
     }
@@ -86,7 +92,7 @@ public class CheckoutSagaRoute extends RouteBuilder {
                 .marshal().json(JsonLibrary.Jackson)
                 .setHeader(Exchange.CONTENT_TYPE, constant("application/json"))
                 .setHeader(Exchange.HTTP_METHOD, constant("POST"))
-                .to("http://localhost:8082/inventory/reserve?bridgeEndpoint=true");
+                .to(inventoryServiceUrl + "/inventory/reserve?bridgeEndpoint=true");
 
         from("direct:analyzeRisk")
                 .routeId("saga-step-analyze-risk")
@@ -126,7 +132,7 @@ public class CheckoutSagaRoute extends RouteBuilder {
                 .marshal().json(JsonLibrary.Jackson)
                 .setHeader(Exchange.CONTENT_TYPE, constant("application/json"))
                 .setHeader(Exchange.HTTP_METHOD, constant("POST"))
-                .to("http://localhost:8083/payments/charge?bridgeEndpoint=true");
+                .to(paymentServiceUrl + "/payments/charge?bridgeEndpoint=true");
 
         from("direct:releaseInventory")
                 .routeId("saga-compensation-release-inventory")
@@ -143,7 +149,7 @@ public class CheckoutSagaRoute extends RouteBuilder {
                 .marshal().json(JsonLibrary.Jackson)
                 .setHeader(Exchange.CONTENT_TYPE, constant("application/json"))
                 .setHeader(Exchange.HTTP_METHOD, constant("POST"))
-                .to("http://localhost:8082/inventory/release?bridgeEndpoint=true");
+                .to(inventoryServiceUrl + "/inventory/release?bridgeEndpoint=true");
 
         from("direct:confirmOrder")
                 .routeId("saga-completion-confirm-order")

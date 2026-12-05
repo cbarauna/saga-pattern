@@ -2,12 +2,22 @@ server:
   port: 8081
 
 spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
   application:
     name: camel-order-service
 
 camel:
   springboot:
     name: checkout-saga-orchestrator
+
+inventory:
+  service:
+    url: ${INVENTORY_SERVICE_URL:http://localhost:8082}
+
+payment:
+  service:
+    url: ${PAYMENT_SERVICE_URL:http://localhost:8083}
 
 risk:
   service:
@@ -19,3 +29,18 @@ springdoc:
     path: /openapi
   swagger-ui:
     path: /docs
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true

@@ -1,0 +1,39 @@
+name: saga-camel
+
+# Os serviços se encontram pelo nome (DNS do Docker), como farão pelo
+# DNS dos Services no Kubernetes. Nenhum registro de serviços é necessário.
+# As portas publicadas no host podem ser trocadas com *_HOST_PORT
+# (ex.: INVENTORY_HOST_PORT=18082) quando a porta padrão já estiver em uso.
+services:
+  order-service:
+    build: ./order-service
+    image: saga-camel/order-service:local
+    ports:
+      - "${ORDER_HOST_PORT:-8081}:8081"
+    environment:
+      INVENTORY_SERVICE_URL: http://inventory-service:8082
+      PAYMENT_SERVICE_URL: http://payment-service:8083
+      RISK_SERVICE_URL: http://risk-service:8084
+      RISK_CALLBACK_URL: http://order-service:8081/orders/risk-webhook
+    depends_on:
+      - inventory-service
+      - payment-service
+      - risk-service
+
+  inventory-service:
+    build: ./inventory-service
+    image: saga-camel/inventory-service:local
+    ports:
+      - "${INVENTORY_HOST_PORT:-8082}:8082"
+
+  payment-service:
+    build: ./payment-service
+    image: saga-camel/payment-service:local
+    ports:
+      - "${PAYMENT_HOST_PORT:-8083}:8083"
+
+  risk-service:
+    build: ./risk-service
+    image: saga-camel/risk-service:local
+    ports:
+      - "${RISK_HOST_PORT:-8084}:8084"
