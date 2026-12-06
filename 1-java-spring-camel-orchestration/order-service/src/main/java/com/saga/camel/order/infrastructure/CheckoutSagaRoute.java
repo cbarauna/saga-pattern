@@ -6,9 +6,12 @@ import com.saga.camel.order.application.RiskAnalysisResponse;
 import com.saga.camel.order.domain.Order;
 import com.saga.camel.order.domain.OrderRepository;
 import org.apache.camel.Exchange;
+import org.apache.camel.LoggingLevel;
 import org.apache.camel.builder.RouteBuilder;
 import org.apache.camel.model.SagaPropagation;
 import org.apache.camel.model.dataformat.JsonLibrary;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -16,6 +19,8 @@ import java.util.Map;
 
 @Component
 public class CheckoutSagaRoute extends RouteBuilder {
+
+    private static final Logger log = LoggerFactory.getLogger(CheckoutSagaRoute.class);
 
     private final OrderRepository orderRepository;
     private final PendingRiskStore pendingRiskStore;
@@ -56,6 +61,7 @@ public class CheckoutSagaRoute extends RouteBuilder {
                     orderRepository.save(order);
                     exchange.setProperty("checkoutRequest", req);
                 })
+                .log(LoggingLevel.INFO, "Saga iniciada para o pedido ${exchangeProperty.checkoutRequest.orderId}")
                 .to("direct:reserveInventory")
                 .to("direct:analyzeRisk")
                 .choice()
@@ -63,6 +69,7 @@ public class CheckoutSagaRoute extends RouteBuilder {
                         .process(exchange -> {
                             CheckoutRequest req = exchange.getProperty("checkoutRequest", CheckoutRequest.class);
                             pendingRiskStore.save(req);
+                            log.info("Pedido {} aguardando o webhook da análise de risco", req.orderId());
                             orderRepository.findById(req.orderId()).ifPresent(order -> {
                                 order.awaitRisk();
                                 orderRepository.save(order);
@@ -92,7 +99,8 @@ public class CheckoutSagaRoute extends RouteBuilder {
                 .marshal().json(JsonLibrary.Jackson)
                 .setHeader(Exchange.CONTENT_TYPE, constant("application/json"))
                 .setHeader(Exchange.HTTP_METHOD, constant("POST"))
-                .to(inventoryServiceUrl + "/inventory/reserve?bridgeEndpoint=true");
+                .to(inventoryServiceUrl + "/inventory/reserve?bridgeEndpoint=true")
+                .log(LoggingLevel.INFO, "Estoque reservado para o pedido ${exchangeProperty.checkoutRequest.orderId}");
 
         from("direct:analyzeRisk")
                 .routeId("saga-step-analyze-risk")
@@ -117,6 +125,7 @@ public class CheckoutSagaRoute extends RouteBuilder {
                         throw new IllegalStateException("Risk analysis rejected: " + response.reason());
                     }
                     exchange.getIn().setHeader("riskPending", "PENDING".equals(response.status()));
+                    log.info("Análise de risco do pedido {} retornou {}", response.orderId(), response.status());
                 });
 
         from("direct:chargePayment")
@@ -132,10 +141,12 @@ public class CheckoutSagaRoute extends RouteBuilder {
                 .marshal().json(JsonLibrary.Jackson)
                 .setHeader(Exchange.CONTENT_TYPE, constant("application/json"))
                 .setHeader(Exchange.HTTP_METHOD, constant("POST"))
-                .to(paymentServiceUrl + "/payments/charge?bridgeEndpoint=true");
+                .to(paymentServiceUrl + "/payments/charge?bridgeEndpoint=true")
+                .log(LoggingLevel.INFO, "Pagamento aprovado para o pedido ${exchangeProperty.checkoutRequest.orderId}");
 
         from("direct:releaseInventory")
                 .routeId("saga-compensation-release-inventory")
+                .log(LoggingLevel.WARN, "Compensação: devolvendo o estoque do pedido ${header.orderId}")
                 .process(exchange -> {
                     String orderId = exchange.getIn().getHeader("orderId", String.class);
                     String productId = exchange.getIn().getHeader("productId", String.class);
@@ -162,6 +173,7 @@ public class CheckoutSagaRoute extends RouteBuilder {
                         order.confirm();
                         orderRepository.save(order);
                     });
+                    log.info("Pedido {} confirmado", orderId);
                 });
 
         from("direct:resumeApprovedRisk")
@@ -184,6 +196,7 @@ public class CheckoutSagaRoute extends RouteBuilder {
                         order.cancel();
                         orderRepository.save(order);
                     });
+                    log.warn("Compensação: pedido {} cancelado", orderId);
                 });
     }
 

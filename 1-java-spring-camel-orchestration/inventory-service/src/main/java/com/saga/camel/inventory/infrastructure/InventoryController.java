@@ -5,6 +5,8 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -13,6 +15,8 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/inventory")
 @Tag(name = "Inventory", description = "Stock reservation and compensation operations")
 public class InventoryController {
+
+    private static final Logger log = LoggerFactory.getLogger(InventoryController.class);
 
     private final InventoryStockService stockService;
 
@@ -39,10 +43,14 @@ public class InventoryController {
         boolean ok = stockService.reserve(request.productId(), request.quantity());
         int remaining = stockService.getAvailableStock(request.productId());
         if (!ok) {
+            log.warn("Estoque insuficiente para o pedido {}: produto {}, quantidade {}, disponível {}",
+                    request.orderId(), request.productId(), request.quantity(), remaining);
             return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT).body(new InventoryResponse(
                     request.orderId(), request.productId(), "INSUFFICIENT_STOCK", remaining
             ));
         }
+        log.info("Estoque reservado para o pedido {}: produto {}, quantidade {}, restante {}",
+                request.orderId(), request.productId(), request.quantity(), remaining);
         return ResponseEntity.ok(new InventoryResponse(
                 request.orderId(), request.productId(), "RESERVED", remaining
         ));
@@ -53,6 +61,8 @@ public class InventoryController {
     @ApiResponse(responseCode = "200", description = "Stock released")
     public ResponseEntity<InventoryResponse> release(@RequestBody InventoryRequest request) {
         int updated = stockService.release(request.productId(), request.quantity());
+        log.info("Estoque devolvido para o pedido {}: produto {}, quantidade {}, disponível {}",
+                request.orderId(), request.productId(), request.quantity(), updated);
         return ResponseEntity.ok(new InventoryResponse(
                 request.orderId(), request.productId(), "RELEASED", updated
         ));

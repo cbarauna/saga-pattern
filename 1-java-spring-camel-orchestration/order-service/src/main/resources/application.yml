@@ -39,6 +39,23 @@ management:
     health:
       probes:
         enabled: true
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
+    baggage:
+      # orderId viaja nos headers (W3C baggage) e entra no MDC/logs de cada serviço.
+      remote-fields: orderId
+      tag-fields: orderId
+      correlation:
+        fields: orderId
+  opentelemetry:
+    resource-attributes:
+      service.namespace: saga-camel
+  otlp:
+    metrics:
+      export:
+        # Desligado ao rodar fora do Docker, onde não há coletor; o compose liga.
+        enabled: ${OTLP_METRICS_EXPORT_ENABLED:false}
   health:
     livenessstate:
       enabled: true
