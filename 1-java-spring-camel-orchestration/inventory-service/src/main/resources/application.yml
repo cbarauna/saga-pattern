@@ -6,6 +6,16 @@ spring:
     timeout-per-shutdown-phase: 20s
   application:
     name: camel-inventory-service
+  # Fora do Docker aponta para o Postgres do compose publicado em 5433
+  # (a 5432 costuma estar ocupada). No compose/Kubernetes vêm das variáveis.
+  datasource:
+    url: ${INVENTORY_DB_URL:jdbc:postgresql://localhost:5433/inventory}
+    username: ${INVENTORY_DB_USER:inventory}
+    password: ${INVENTORY_DB_PASSWORD:inventory}
+    hikari:
+      maximum-pool-size: ${INVENTORY_DB_POOL_SIZE:10}
+  flyway:
+    locations: classpath:db/migration
 
 springdoc:
   api-docs:
@@ -22,6 +32,10 @@ management:
     health:
       probes:
         enabled: true
+      group:
+        readiness:
+          # Sem banco o serviço não deve receber tráfego (o liveness não muda).
+          include: readinessState,db
   tracing:
     sampling:
       probability: ${TRACING_SAMPLING_PROBABILITY:1.0}

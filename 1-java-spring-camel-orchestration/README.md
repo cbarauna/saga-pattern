@@ -25,7 +25,19 @@ Se alguma porta padrão já estiver ocupada na máquina, troque só a porta publ
 INVENTORY_HOST_PORT=18082 docker compose up --build
 ```
 
-As variáveis disponíveis são `ORDER_HOST_PORT`, `INVENTORY_HOST_PORT`, `PAYMENT_HOST_PORT`, `RISK_HOST_PORT`, `GRAFANA_HOST_PORT`, `OTLP_GRPC_HOST_PORT` e `OTLP_HTTP_HOST_PORT`.
+As variáveis disponíveis são `ORDER_HOST_PORT`, `INVENTORY_HOST_PORT`, `PAYMENT_HOST_PORT`, `RISK_HOST_PORT`, `GRAFANA_HOST_PORT`, `OTLP_GRPC_HOST_PORT`, `OTLP_HTTP_HOST_PORT` e `INVENTORY_DB_HOST_PORT`.
+
+## Banco de dados do inventory
+
+O estoque fica num PostgreSQL próprio do inventory-service (`inventory-db` no compose), com o schema criado pelo Flyway na subida. O volume `inventory-db-data` mantém o saldo entre reinícios; `docker compose down -v` apaga tudo e volta à carga inicial (`PS5` com 5 unidades).
+
+No host o banco fica em `localhost:5433`, para não disputar a `5432` com outro Postgres. Para rodar o serviço pelo Maven, suba só o banco:
+
+```bash
+docker compose up -d inventory-db
+```
+
+Reserva e devolução são idempotentes por `orderId`, o que prepara o retry da próxima fase. Os detalhes estão no [README do inventory-service](./inventory-service/README.md).
 
 ## Telemetria e rastreio do pedido
 
@@ -57,6 +69,6 @@ No compose, os logs saem em JSON (formato ECS) com `traceId`, `spanId` e `orderI
 Todos os serviços expõem os endpoints do Actuator usados pelas probes do Kubernetes:
 
 - `GET /actuator/health/liveness`
-- `GET /actuator/health/readiness`
+- `GET /actuator/health/readiness` (no inventory, inclui o banco: sem conexão ele sai do balanceamento)
 
 O desligamento é gracioso: requisições em andamento têm até 20 segundos para terminar.

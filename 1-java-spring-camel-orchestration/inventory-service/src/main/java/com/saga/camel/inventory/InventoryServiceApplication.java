@@ -9,7 +9,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 @OpenAPIDefinition(info = @Info(
         title = "Inventory service API — Camel orchestration",
         version = "1.0.0",
-        description = "Reserves, releases and queries the in-memory product stock."
+        description = "Reserves, releases and queries the product stock stored in PostgreSQL. Reserve and release are idempotent per orderId."
 ))
 public class InventoryServiceApplication {
 

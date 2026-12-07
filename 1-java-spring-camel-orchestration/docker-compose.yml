@@ -49,6 +49,23 @@ services:
       risk-service:
         condition: service_started
 
+  inventory-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: inventory
+      POSTGRES_USER: inventory
+      POSTGRES_PASSWORD: inventory
+    ports:
+      # 5433 no host para não disputar a 5432 com outro Postgres local.
+      - "${INVENTORY_DB_HOST_PORT:-5433}:5432"
+    volumes:
+      - inventory-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U inventory -d inventory"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
   inventory-service:
     build: ./inventory-service
     image: saga-camel/inventory-service:local
@@ -56,8 +73,13 @@ services:
       - "${INVENTORY_HOST_PORT:-8082}:8082"
     environment:
       <<: *telemetry
+      INVENTORY_DB_URL: jdbc:postgresql://inventory-db:5432/inventory
+      INVENTORY_DB_USER: inventory
+      INVENTORY_DB_PASSWORD: inventory
     depends_on:
       lgtm:
+        condition: service_healthy
+      inventory-db:
         condition: service_healthy
 
   payment-service:
@@ -81,3 +103,6 @@ services:
     depends_on:
       lgtm:
         condition: service_healthy
+
+volumes:
+  inventory-db-data:
