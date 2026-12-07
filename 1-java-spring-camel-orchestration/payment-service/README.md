@@ -14,6 +14,10 @@ mvn spring-boot:run
 
 - `POST /payments/charge`: aprova a cobrança ou retorna HTTP 422 quando `simulatePaymentFailure` é verdadeiro.
 
+A cobrança é idempotente por `orderId`: uma chamada repetida (retry do orquestrador) recebe o resultado da primeira, sem cobrar de novo.
+
+`simulateTransientFailures` (opcional) faz as primeiras N chamadas do pedido responderem 503 antes de processar, para testar o retry.
+
 Este serviço nunca é chamado enquanto o pedido está em `AWAITING_RISK`.
 
 ## OpenAPI

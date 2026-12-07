@@ -9,6 +9,8 @@ public record CheckoutRequest(
         BigDecimal amount,
         boolean simulatePaymentFailure,
         boolean simulateRiskPending,
-        boolean simulateRiskRejection
+        boolean simulateRiskRejection,
+        // Opcional: quantas chamadas ao payment respondem 503 antes de processar (teste do retry).
+        Integer simulatePaymentTransientFailures
 ) {
 }

@@ -15,7 +15,8 @@ public class RiskAnalysisService {
 
     public RiskAnalysisResponse analyze(RiskAnalysisRequest request) {
         if (request.simulateRiskPending()) {
-            pending.put(request.orderId(), new PendingAnalysis(request.orderId(), request.callbackUrl()));
+            // putIfAbsent: um retry da mesma análise não troca o callback registrado.
+            pending.putIfAbsent(request.orderId(), new PendingAnalysis(request.orderId(), request.callbackUrl()));
             return new RiskAnalysisResponse(request.orderId(), RiskStatus.PENDING, "Waiting for bureau webhook");
         }
 

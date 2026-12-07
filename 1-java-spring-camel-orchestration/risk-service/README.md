@@ -21,7 +21,13 @@ Exemplo de webhook:
 {"orderId":"ord-1","approved":true,"reason":"Approved by bureau"}
 ```
 
-A correlação pendente permanece em memória até o callback ser entregue com sucesso.
+A correlação pendente permanece em memória até o callback ser entregue com sucesso. A entrega tem até 3 tentativas para erro de rede, timeout ou 5xx. Se todas falharem, o webhook responde 502 e a análise continua pendente, para o bureau reenviar depois.
+
+Variáveis opcionais:
+
+- `RISK_CALLBACK_MAX_ATTEMPTS`: padrão `3`
+- `RISK_CALLBACK_INITIAL_DELAY`: padrão `200ms`
+- `HTTP_CONNECT_TIMEOUT` e `HTTP_READ_TIMEOUT`: padrão `2s` e `10s`
 
 ## OpenAPI
 

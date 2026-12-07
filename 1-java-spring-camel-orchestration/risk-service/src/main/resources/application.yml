@@ -6,6 +6,18 @@ spring:
     timeout-per-shutdown-phase: 20s
   application:
     name: camel-risk-service
+  http:
+    clients:
+      # Sem timeout, uma chamada presa ao orquestrador seguraria o webhook do bureau.
+      connect-timeout: ${HTTP_CONNECT_TIMEOUT:2s}
+      read-timeout: ${HTTP_READ_TIMEOUT:10s}
+
+risk:
+  callback:
+    retry:
+      # Total de tentativas ao repassar a decisão do bureau ao orquestrador.
+      max-attempts: ${RISK_CALLBACK_MAX_ATTEMPTS:3}
+      initial-delay: ${RISK_CALLBACK_INITIAL_DELAY:200ms}
 
 springdoc:
   api-docs:

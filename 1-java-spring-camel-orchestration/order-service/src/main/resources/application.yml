@@ -10,6 +10,19 @@ spring:
 camel:
   springboot:
     name: checkout-saga-orchestrator
+  component:
+    http:
+      # Sem timeout uma chamada presa nunca falharia e o retry não entraria (ms).
+      connect-timeout: ${HTTP_CONNECT_TIMEOUT_MS:2000}
+      connection-request-timeout: ${HTTP_CONNECTION_REQUEST_TIMEOUT_MS:2000}
+      response-timeout: ${HTTP_RESPONSE_TIMEOUT_MS:5000}
+      so-timeout: ${HTTP_RESPONSE_TIMEOUT_MS:5000}
+
+saga:
+  retry:
+    # Total de tentativas por chamada externa (1 + 2 retries), com backoff exponencial.
+    max-attempts: ${SAGA_RETRY_MAX_ATTEMPTS:3}
+    initial-delay-ms: ${SAGA_RETRY_INITIAL_DELAY_MS:200}
 
 inventory:
   service:

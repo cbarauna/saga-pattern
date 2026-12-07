@@ -39,6 +39,35 @@ docker compose up -d inventory-db
 
 Reserva e devolução são idempotentes por `orderId`, o que prepara o retry da próxima fase. Os detalhes estão no [README do inventory-service](./inventory-service/README.md).
 
+## Retry e idempotência
+
+Toda chamada externa tem até 3 tentativas no total, com espera crescente entre elas (200 ms e 400 ms por padrão):
+
+- do orquestrador para inventory, risk e payment, inclusive nas compensações (Camel `onException` com redelivery);
+- do risk-service para o callback do orquestrador (`RetryTemplate` do Spring).
+
+Só falhas temporárias são repetidas: erro de rede, timeout ou resposta 5xx. Uma resposta 4xx (estoque insuficiente, pagamento recusado) e a recusa de risco são decisões de negócio e encerram a saga na hora. Esgotadas as tentativas, a saga compensa o pedido e o checkout responde 503.
+
+Repetir uma chamada é seguro porque os serviços são idempotentes por `orderId`:
+
+| Serviço | Chamada repetida |
+| --- | --- |
+| inventory | Não reserva nem devolve estoque de novo |
+| payment | Devolve o resultado da primeira cobrança, sem cobrar outra vez |
+| risk | Mantém o callback registrado na primeira análise |
+| order (webhook de risco) | Responde com o estado atual do pedido, sem reprocessar |
+
+Para ver o retry em ação, `simulatePaymentTransientFailures` faz o payment responder 503 nas primeiras chamadas do pedido:
+
+```bash
+curl -X POST localhost:8081/orders/checkout -H 'Content-Type: application/json' -d '{
+  "orderId":"retry-1","productId":"PS5","quantity":1,"amount":100,
+  "simulatePaymentFailure":false,"simulateRiskPending":false,"simulateRiskRejection":false,
+  "simulatePaymentTransientFailures":2}'
+```
+
+Com `2` o pedido é confirmado na terceira tentativa; com `3` ou mais ele é cancelado com 503. As tentativas aparecem no log do order-service como `Falha temporária (...); tentativa N de 3`.
+
 ## Telemetria e rastreio do pedido
 
 Os quatro serviços usam OpenTelemetry (starter do Spring Boot e `camel-observation` no orquestrador). Traces, logs e métricas vão por OTLP para o [Grafana LGTM](https://github.com/grafana/docker-otel-lgtm), que sobe junto no compose:
