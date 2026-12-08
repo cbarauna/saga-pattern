@@ -25,9 +25,20 @@ Se alguma porta padrão já estiver ocupada na máquina, troque só a porta publ
 INVENTORY_HOST_PORT=18082 docker compose up --build
 ```
 
-As variáveis disponíveis são `ORDER_HOST_PORT`, `INVENTORY_HOST_PORT`, `PAYMENT_HOST_PORT`, `RISK_HOST_PORT`, `GRAFANA_HOST_PORT`, `OTLP_GRPC_HOST_PORT`, `OTLP_HTTP_HOST_PORT` e `INVENTORY_DB_HOST_PORT`.
+As variáveis disponíveis são `ORDER_HOST_PORT`, `INVENTORY_HOST_PORT`, `PAYMENT_HOST_PORT`, `RISK_HOST_PORT`, `GRAFANA_HOST_PORT`, `OTLP_GRPC_HOST_PORT`, `OTLP_HTTP_HOST_PORT`, `INVENTORY_DB_HOST_PORT` e `ORDER_DB_HOST_PORT`.
 
-## Banco de dados do inventory
+## Bancos de dados
+
+Cada serviço com estado tem o seu PostgreSQL (um banco por serviço), com o schema criado pelo Flyway na subida:
+
+| Serviço | Contêiner | Porta no host | O que guarda |
+| --- | --- | --- | --- |
+| inventory-service | `inventory-db` | `5433` | Saldo por produto e reservas por pedido |
+| order-service | `order-db` | `5434` | Pedidos, tentativas de pagamento e checkouts aguardando o webhook de risco |
+
+As portas fogem da `5432` para não disputar com outro Postgres local (variáveis `INVENTORY_DB_HOST_PORT` e `ORDER_DB_HOST_PORT`). Os volumes mantêm os dados entre reinícios; `docker compose down -v` apaga tudo.
+
+### Inventory
 
 O estoque fica num PostgreSQL próprio do inventory-service (`inventory-db` no compose), com o schema criado pelo Flyway na subida. O volume `inventory-db-data` mantém o saldo entre reinícios; `docker compose down -v` apaga tudo e volta à carga inicial (`PS5` com 5 unidades).
 
@@ -37,7 +48,39 @@ No host o banco fica em `localhost:5433`, para não disputar a `5432` com outro 
 docker compose up -d inventory-db
 ```
 
-Reserva e devolução são idempotentes por `orderId`, o que prepara o retry da próxima fase. Os detalhes estão no [README do inventory-service](./inventory-service/README.md).
+Reserva e devolução são idempotentes por `orderId`, o que torna o retry seguro. Os detalhes estão no [README do inventory-service](./inventory-service/README.md).
+
+## Troca da forma de pagamento
+
+Pagamento recusado ou análise de risco negada não cancelam mais o pedido. Ele vai para `AWAITING_PAYMENT_METHOD`, o estoque continua reservado e o checkout responde 202:
+
+```json
+{
+  "orderId": "g2",
+  "status": "AWAITING_PAYMENT_METHOD",
+  "message": "The payment could not be completed. Try another payment method.",
+  "paymentMethodUrl": "http://localhost:8081/orders/g2/payment-method?token=1.1796689469.7aCh...",
+  "paymentMethodDeadline": "2026-12-08T00:24:29Z"
+}
+```
+
+A mensagem é a mesma nos dois casos, então o cliente não fica sabendo (nem consegue deduzir) que a recusa foi da análise de risco. Para tentar de novo, envie a nova forma de pagamento ao link:
+
+```bash
+curl -X POST "<paymentMethodUrl>" -H 'Content-Type: application/json' -d '{"paymentMethod":"PIX"}'
+```
+
+- A nova forma passa por uma nova análise de risco e uma nova cobrança (`paymentAttemptId` = `<orderId>-<tentativa>`).
+- O link é assinado (HMAC-SHA256 com `PAYMENT_LINK_SECRET`), vale só para aquele pedido e aquela tentativa, e expira junto com o prazo. Usado uma vez, deixa de valer (409). Adulterado ou expirado, é recusado (403); depois do prazo, 410.
+- O prazo é `PAYMENT_METHOD_TIMEOUT` (padrão 15 min). Um job a cada `PAYMENT_METHOD_EXPIRY_CHECK_INTERVAL` (padrão 30 s) cancela os pedidos vencidos e devolve o estoque; se a devolução falhar, ele tenta de novo na próxima rodada.
+- São até `PAYMENT_METHOD_MAX_ATTEMPTS` tentativas de pagamento (padrão 3, contando a primeira). Falhando todas, o pedido é cancelado e o estoque devolvido (422).
+- `ORDER_PUBLIC_URL` é o endereço usado para montar o link. Na fase de notificação o link vai por e-mail; numa loja real ele apontaria para a página de pagamento do front-end, que chamaria este endpoint.
+
+Para ver a expiração sem esperar 15 minutos:
+
+```bash
+PAYMENT_METHOD_TIMEOUT=20s PAYMENT_METHOD_EXPIRY_CHECK_INTERVAL=5s docker compose up --build
+```
 
 ## Retry e idempotência
 
@@ -53,7 +96,7 @@ Repetir uma chamada é seguro porque os serviços são idempotentes por `orderId
 | Serviço | Chamada repetida |
 | --- | --- |
 | inventory | Não reserva nem devolve estoque de novo |
-| payment | Devolve o resultado da primeira cobrança, sem cobrar outra vez |
+| payment | Devolve o resultado da primeira cobrança da mesma tentativa (`paymentAttemptId`), sem cobrar outra vez |
 | risk | Mantém o callback registrado na primeira análise |
 | order (webhook de risco) | Responde com o estado atual do pedido, sem reprocessar |
 

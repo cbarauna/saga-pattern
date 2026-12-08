@@ -1,6 +1,7 @@
 package com.saga.camel.order.infrastructure;
 
 import com.saga.camel.order.application.CheckoutRequest;
+import com.saga.camel.order.application.PaymentAttemptsExhaustedException;
 import com.saga.camel.order.application.PendingRiskStore;
 import com.saga.camel.order.application.RiskAnalysisResponse;
 import com.saga.camel.order.application.RiskRejectedException;
@@ -20,16 +21,35 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.time.Clock;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Consumer;
 
+/**
+ * Saga do checkout.
+ *
+ * <p>A saga do Camel cobre a reserva de estoque: se algo falhar de vez (estoque
+ * insuficiente, serviço indisponível após os retries, tentativas de pagamento
+ * esgotadas), o Camel compensa devolvendo o estoque e cancelando o pedido.
+ *
+ * <p>Pagamento recusado e risco negado não compensam: o pedido vai para
+ * AWAITING_PAYMENT_METHOD com o estoque ainda reservado e a saga do Camel termina.
+ * A continuação (webhook de risco ou nova forma de pagamento) roda pelas rotas
+ * {@code direct:resume*}/{@code direct:retryWithNewPaymentMethod}; se ela falhar de vez,
+ * o OrderController cancela o pedido e devolve o estoque pelo {@link StockReleaser}.
+ */
 @Component
 public class CheckoutSagaRoute extends RouteBuilder {
 
     private static final Logger log = LoggerFactory.getLogger(CheckoutSagaRoute.class);
+    private static final String CHECKOUT_REQUEST = "checkoutRequest";
+    private static final String PAYMENT_ATTEMPT = "paymentAttempt";
 
     private final OrderRepository orderRepository;
     private final PendingRiskStore pendingRiskStore;
+    private final PaymentMethodSettings paymentMethodSettings;
+    private final Clock clock;
     private final String inventoryServiceUrl;
     private final String paymentServiceUrl;
     private final String riskServiceUrl;
@@ -41,6 +61,8 @@ public class CheckoutSagaRoute extends RouteBuilder {
     public CheckoutSagaRoute(
             OrderRepository orderRepository,
             PendingRiskStore pendingRiskStore,
+            PaymentMethodSettings paymentMethodSettings,
+            Clock clock,
             @Value("${inventory.service.url}") String inventoryServiceUrl,
             @Value("${payment.service.url}") String paymentServiceUrl,
             @Value("${risk.service.url}") String riskServiceUrl,
@@ -51,6 +73,8 @@ public class CheckoutSagaRoute extends RouteBuilder {
     ) {
         this.orderRepository = orderRepository;
         this.pendingRiskStore = pendingRiskStore;
+        this.paymentMethodSettings = paymentMethodSettings;
+        this.clock = clock;
         this.inventoryServiceUrl = inventoryServiceUrl;
         this.paymentServiceUrl = paymentServiceUrl;
         this.riskServiceUrl = riskServiceUrl;
@@ -69,13 +93,15 @@ public class CheckoutSagaRoute extends RouteBuilder {
         // Retry só para falhas temporárias das chamadas HTTP: rede/timeout (IOException)
         // e respostas 5xx. Respostas 4xx são decisões de negócio e não são repetidas.
         // A redelivery reenvia só a chamada que falhou; os serviços chamados são
-        // idempotentes por orderId, então repetir não reserva nem cobra duas vezes.
+        // idempotentes (orderId ou tentativa de pagamento), então repetir não duplica nada.
         retryTransient(onException(IOException.class));
         retryTransient(onException(HttpOperationFailedException.class)
                 .onWhen(exchange -> {
                     HttpOperationFailedException ex = exchange.getException(HttpOperationFailedException.class);
                     return ex != null && ex.getStatusCode() >= 500;
                 }));
+
+        // --- Checkout: saga do Camel em volta da reserva de estoque -----------------
 
         from("direct:checkoutSaga")
                 .routeId("checkout-saga-orchestrator")
@@ -86,29 +112,12 @@ public class CheckoutSagaRoute extends RouteBuilder {
                     .option("quantity", simple("${body.quantity}"))
                     .compensation("direct:cancelOrder")
                 .process(exchange -> {
-                    CheckoutRequest req = exchange.getIn().getBody(CheckoutRequest.class);
-                    Order order = new Order(req.orderId(), req.productId(), req.quantity(), req.amount());
-                    orderRepository.save(order);
-                    exchange.setProperty("checkoutRequest", req);
+                    exchange.setProperty(CHECKOUT_REQUEST, exchange.getIn().getBody(CheckoutRequest.class));
+                    exchange.setProperty(PAYMENT_ATTEMPT, 1);
                 })
                 .log(LoggingLevel.INFO, "Saga iniciada para o pedido ${exchangeProperty.checkoutRequest.orderId}")
                 .to("direct:reserveInventory")
-                .to("direct:analyzeRisk")
-                .choice()
-                    .when(header("riskPending").isEqualTo(true))
-                        .process(exchange -> {
-                            CheckoutRequest req = exchange.getProperty("checkoutRequest", CheckoutRequest.class);
-                            pendingRiskStore.save(req);
-                            log.info("Pedido {} aguardando o webhook da análise de risco", req.orderId());
-                            orderRepository.findById(req.orderId()).ifPresent(order -> {
-                                order.awaitRisk();
-                                orderRepository.save(order);
-                            });
-                        })
-                    .otherwise()
-                        .to("direct:chargePayment")
-                        .to("direct:confirmOrder")
-                .end();
+                .to("direct:paymentPhase");
 
         from("direct:reserveInventory")
                 .routeId("saga-step-reserve-inventory")
@@ -119,7 +128,7 @@ public class CheckoutSagaRoute extends RouteBuilder {
                     .option("quantity", simple("${exchangeProperty.checkoutRequest.quantity}"))
                     .compensation("direct:releaseInventory")
                 .process(exchange -> {
-                    CheckoutRequest req = exchange.getProperty("checkoutRequest", CheckoutRequest.class);
+                    CheckoutRequest req = checkoutRequest(exchange);
                     exchange.getIn().setBody(Map.of(
                             "orderId", req.orderId(),
                             "productId", req.productId(),
@@ -132,10 +141,42 @@ public class CheckoutSagaRoute extends RouteBuilder {
                 .to(inventoryServiceUrl + "/inventory/reserve?bridgeEndpoint=true")
                 .log(LoggingLevel.INFO, "Estoque reservado para o pedido ${exchangeProperty.checkoutRequest.orderId}");
 
+        // --- Fase de pagamento: risco + cobrança, usada no checkout e nas continuações ---
+
+        from("direct:paymentPhase")
+                .routeId("saga-payment-phase")
+                .doTry()
+                    .to("direct:analyzeRisk")
+                    .choice()
+                        .when(header("riskPending").isEqualTo(true))
+                            .process(exchange -> {
+                                CheckoutRequest req = checkoutRequest(exchange);
+                                pendingRiskStore.save(req);
+                                updateOrder(req.orderId(), Order::awaitRisk);
+                                log.info("Pedido {} aguardando o webhook da análise de risco", req.orderId());
+                            })
+                        .otherwise()
+                            .to("direct:chargeAndConfirm")
+                    .end()
+                    .endDoTry()
+                .doCatch(RiskRejectedException.class)
+                    .process(exchange -> awaitPaymentMethod(exchange, "análise de risco recusada"))
+                .end();
+
+        from("direct:chargeAndConfirm")
+                .routeId("saga-charge-and-confirm")
+                .doTry()
+                    .to("direct:chargePayment")
+                    .to("direct:confirmOrder")
+                .doCatch(HttpOperationFailedException.class)
+                    .onWhen(exchange -> isPaymentDeclined(exchange))
+                    .process(exchange -> awaitPaymentMethod(exchange, "pagamento recusado"))
+                .end();
+
         from("direct:analyzeRisk")
                 .routeId("saga-step-analyze-risk")
                 .process(exchange -> {
-                    CheckoutRequest req = exchange.getProperty("checkoutRequest", CheckoutRequest.class);
+                    CheckoutRequest req = checkoutRequest(exchange);
                     exchange.getIn().setBody(Map.of(
                             "orderId", req.orderId(),
                             "amount", req.amount(),
@@ -161,9 +202,13 @@ public class CheckoutSagaRoute extends RouteBuilder {
         from("direct:chargePayment")
                 .routeId("saga-step-charge-payment")
                 .process(exchange -> {
-                    CheckoutRequest req = exchange.getProperty("checkoutRequest", CheckoutRequest.class);
+                    CheckoutRequest req = checkoutRequest(exchange);
+                    int attempt = exchange.getProperty(PAYMENT_ATTEMPT, 1, Integer.class);
                     exchange.getIn().setBody(Map.of(
                             "orderId", req.orderId(),
+                            // Chave de idempotência da cobrança: o retry repete a mesma tentativa,
+                            // uma nova forma de pagamento abre outra.
+                            "paymentAttemptId", req.orderId() + "-" + attempt,
                             "amount", req.amount(),
                             "simulatePaymentFailure", req.simulatePaymentFailure(),
                             "simulateTransientFailures",
@@ -175,6 +220,35 @@ public class CheckoutSagaRoute extends RouteBuilder {
                 .setHeader(Exchange.HTTP_METHOD, constant("POST"))
                 .to(paymentServiceUrl + "/payments/charge?bridgeEndpoint=true")
                 .log(LoggingLevel.INFO, "Pagamento aprovado para o pedido ${exchangeProperty.checkoutRequest.orderId}");
+
+        from("direct:confirmOrder")
+                .routeId("saga-completion-confirm-order")
+                .process(exchange -> {
+                    String orderId = checkoutRequest(exchange).orderId();
+                    updateOrder(orderId, Order::confirm);
+                    log.info("Pedido {} confirmado", orderId);
+                });
+
+        // --- Continuações, fora da saga do Camel ----------------------------------------
+
+        from("direct:resumeApprovedRisk")
+                .routeId("saga-resume-after-risk-approval")
+                .process(this::prepareContinuation)
+                .to("direct:chargeAndConfirm");
+
+        from("direct:resumeRejectedRisk")
+                .routeId("saga-resume-after-risk-rejection")
+                .process(this::prepareContinuation)
+                .process(exchange -> awaitPaymentMethod(exchange, "análise de risco recusada"));
+
+        from("direct:retryWithNewPaymentMethod")
+                .routeId("saga-retry-with-new-payment-method")
+                .process(this::prepareContinuation)
+                .log(LoggingLevel.INFO, "Nova tentativa de pagamento ${exchangeProperty.paymentAttempt} "
+                        + "para o pedido ${exchangeProperty.checkoutRequest.orderId}")
+                .to("direct:paymentPhase");
+
+        // --- Compensações ---------------------------------------------------------------
 
         from("direct:releaseInventory")
                 .routeId("saga-compensation-release-inventory")
@@ -195,47 +269,60 @@ public class CheckoutSagaRoute extends RouteBuilder {
                 .setHeader(Exchange.HTTP_METHOD, constant("POST"))
                 .to(inventoryServiceUrl + "/inventory/release?bridgeEndpoint=true");
 
-        from("direct:confirmOrder")
-                .routeId("saga-completion-confirm-order")
-                .process(exchange -> {
-                    CheckoutRequest request = exchange.getProperty("checkoutRequest", CheckoutRequest.class);
-                    String orderId = request != null
-                            ? request.orderId()
-                            : exchange.getIn().getHeader("orderId", String.class);
-                    orderRepository.findById(orderId).ifPresent(order -> {
-                        order.confirm();
-                        orderRepository.save(order);
-                    });
-                    log.info("Pedido {} confirmado", orderId);
-                });
-
-        from("direct:resumeApprovedRisk")
-                .routeId("saga-resume-after-risk-approval")
-                .process(exchange -> prepareContinuation(exchange, exchange.getIn().getBody(CheckoutRequest.class)))
-                .to("direct:chargePayment")
-                .to("direct:confirmOrder");
-
-        from("direct:compensatePendingRisk")
-                .routeId("saga-compensate-after-risk-result")
-                .process(exchange -> prepareContinuation(exchange, exchange.getIn().getBody(CheckoutRequest.class)))
-                .to("direct:releaseInventory")
-                .to("direct:cancelOrder");
-
         from("direct:cancelOrder")
                 .routeId("saga-compensation-cancel-order")
                 .routePolicy(compensationBaggage)
                 .process(exchange -> {
                     String orderId = exchange.getIn().getHeader("orderId", String.class);
-                    orderRepository.findById(orderId).ifPresent(order -> {
-                        order.cancel();
-                        orderRepository.save(order);
-                    });
+                    updateOrder(orderId, Order::cancel);
                     log.warn("Compensação: pedido {} cancelado", orderId);
                 });
     }
 
-    private void prepareContinuation(org.apache.camel.Exchange exchange, CheckoutRequest request) {
-        exchange.setProperty("checkoutRequest", request);
+    /**
+     * Pagamento recusado ou risco negado: mantém o estoque reservado e espera outra
+     * forma de pagamento até o prazo. Sem tentativas restantes, falha para o pedido ser
+     * cancelado (pela saga no checkout, pelo controller nas continuações).
+     */
+    private void awaitPaymentMethod(Exchange exchange, String reason) {
+        String orderId = checkoutRequest(exchange).orderId();
+        Order order = orderRepository.findById(orderId).orElseThrow();
+        int max = paymentMethodSettings.maxAttempts();
+        if (order.getPaymentAttempts() >= max) {
+            log.warn("Pedido {} sem tentativas de pagamento restantes ({} de {}): {}",
+                    orderId, order.getPaymentAttempts(), max, reason);
+            throw new PaymentAttemptsExhaustedException(orderId, order.getPaymentAttempts());
+        }
+        order.awaitPaymentMethod(clock.instant().plus(paymentMethodSettings.timeout()));
+        orderRepository.save(order);
+        log.warn("Pedido {} aguardando nova forma de pagamento (tentativa {} de {}): {}",
+                orderId, order.getPaymentAttempts(), max, reason);
+    }
+
+    private static boolean isPaymentDeclined(Exchange exchange) {
+        HttpOperationFailedException ex = exchange.getException(HttpOperationFailedException.class);
+        if (ex == null) {
+            ex = exchange.getProperty(Exchange.EXCEPTION_CAUGHT, HttpOperationFailedException.class);
+        }
+        return ex != null && ex.getStatusCode() == 422 && ex.getUri() != null && ex.getUri().contains("/payments/");
+    }
+
+    private void updateOrder(String orderId, Consumer<Order> change) {
+        orderRepository.findById(orderId).ifPresent(order -> {
+            change.accept(order);
+            orderRepository.save(order);
+        });
+    }
+
+    private static CheckoutRequest checkoutRequest(Exchange exchange) {
+        return exchange.getProperty(CHECKOUT_REQUEST, CheckoutRequest.class);
+    }
+
+    private void prepareContinuation(Exchange exchange) {
+        CheckoutRequest request = exchange.getIn().getBody(CheckoutRequest.class);
+        Order order = orderRepository.findById(request.orderId()).orElseThrow();
+        exchange.setProperty(CHECKOUT_REQUEST, request);
+        exchange.setProperty(PAYMENT_ATTEMPT, order.getPaymentAttempts());
         exchange.getIn().setHeader("orderId", request.orderId());
         exchange.getIn().setHeader("productId", request.productId());
         exchange.getIn().setHeader("quantity", request.quantity());

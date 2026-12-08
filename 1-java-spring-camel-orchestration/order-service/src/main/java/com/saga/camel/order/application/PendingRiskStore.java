@@ -1,20 +1,12 @@
 package com.saga.camel.order.application;
 
-import org.springframework.stereotype.Component;
-
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 
-@Component
-public class PendingRiskStore {
+/** Checkouts aguardando o webhook do bureau de risco. */
+public interface PendingRiskStore {
 
-    private final ConcurrentHashMap<String, CheckoutRequest> pending = new ConcurrentHashMap<>();
+    void save(CheckoutRequest request);
 
-    public void save(CheckoutRequest request) {
-        pending.put(request.orderId(), request);
-    }
-
-    public Optional<CheckoutRequest> remove(String orderId) {
-        return Optional.ofNullable(pending.remove(orderId));
-    }
+    /** Remove e devolve o checkout pendente; só uma chamada concorrente o recebe. */
+    Optional<CheckoutRequest> remove(String orderId);
 }

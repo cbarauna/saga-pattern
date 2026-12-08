@@ -14,7 +14,7 @@ mvn spring-boot:run
 
 - `POST /payments/charge`: aprova a cobrança ou retorna HTTP 422 quando `simulatePaymentFailure` é verdadeiro.
 
-A cobrança é idempotente por `orderId`: uma chamada repetida (retry do orquestrador) recebe o resultado da primeira, sem cobrar de novo.
+A cobrança é idempotente por `paymentAttemptId` (ou pelo `orderId`, quando ele não vem): uma chamada repetida (retry do orquestrador) recebe o resultado da primeira, sem cobrar de novo. Quando o cliente troca a forma de pagamento, o orquestrador manda outra tentativa (`<orderId>-2`, `<orderId>-3`), que é cobrada normalmente.
 
 `simulateTransientFailures` (opcional) faz as primeiras N chamadas do pedido responderem 503 antes de processar, para testar o retry.
 

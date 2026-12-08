@@ -1,5 +1,6 @@
 package com.saga.camel.order.infrastructure;
 
+import com.saga.camel.order.application.PaymentAttemptsExhaustedException;
 import com.saga.camel.order.application.RiskRejectedException;
 import org.apache.camel.http.base.HttpOperationFailedException;
 import org.springframework.http.HttpStatus;
@@ -13,9 +14,14 @@ import java.io.IOException;
  */
 record CheckoutFailure(HttpStatus status, String logReason, String customerMessage, boolean unexpected) {
 
-    private static final String TRY_ANOTHER_PAYMENT = "The payment could not be completed. Try another payment method.";
+    static final String TRY_ANOTHER_PAYMENT = "The payment could not be completed. Try another payment method.";
 
     static CheckoutFailure from(Throwable error) {
+        PaymentAttemptsExhaustedException exhausted = find(error, PaymentAttemptsExhaustedException.class);
+        if (exhausted != null) {
+            return business(HttpStatus.UNPROCESSABLE_CONTENT, "tentativas de pagamento esgotadas",
+                    "The payment could not be completed and the order was cancelled.");
+        }
         RiskRejectedException risk = find(error, RiskRejectedException.class);
         if (risk != null) {
             return business(HttpStatus.UNPROCESSABLE_CONTENT, "análise de risco recusada", TRY_ANOTHER_PAYMENT);

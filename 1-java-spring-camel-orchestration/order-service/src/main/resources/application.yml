@@ -6,6 +6,13 @@ spring:
     timeout-per-shutdown-phase: 20s
   application:
     name: camel-order-service
+  # Fora do Docker aponta para o Postgres do compose publicado em 5434.
+  datasource:
+    url: ${ORDER_DB_URL:jdbc:postgresql://localhost:5434/orders}
+    username: ${ORDER_DB_USER:orders}
+    password: ${ORDER_DB_PASSWORD:orders}
+    hikari:
+      maximum-pool-size: ${ORDER_DB_POOL_SIZE:10}
 
 camel:
   springboot:
@@ -17,6 +24,17 @@ camel:
       connection-request-timeout: ${HTTP_CONNECTION_REQUEST_TIMEOUT_MS:2000}
       response-timeout: ${HTTP_RESPONSE_TIMEOUT_MS:5000}
       so-timeout: ${HTTP_RESPONSE_TIMEOUT_MS:5000}
+
+order:
+  payment-method:
+    # Prazo para o cliente enviar outra forma de pagamento; o estoque fica reservado até lá.
+    timeout: ${PAYMENT_METHOD_TIMEOUT:15m}
+    # Tentativas de pagamento por pedido, contando a primeira.
+    max-attempts: ${PAYMENT_METHOD_MAX_ATTEMPTS:3}
+    expiry-check-interval: ${PAYMENT_METHOD_EXPIRY_CHECK_INTERVAL:30s}
+    # Chave HMAC do link de troca de pagamento. Em produção venha de um Secret.
+    link-secret: ${PAYMENT_LINK_SECRET:dev-only-payment-link-secret-change-me}
+    public-url: ${ORDER_PUBLIC_URL:http://localhost:8081}
 
 saga:
   retry:
@@ -52,6 +70,9 @@ management:
     health:
       probes:
         enabled: true
+      group:
+        readiness:
+          include: readinessState,db
   tracing:
     sampling:
       probability: ${TRACING_SAMPLING_PROBABILITY:1.0}

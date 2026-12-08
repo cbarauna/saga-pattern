@@ -28,6 +28,22 @@ services:
       retries: 30
       start_period: 10s
 
+  order-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: orders
+      POSTGRES_USER: orders
+      POSTGRES_PASSWORD: orders
+    ports:
+      - "${ORDER_DB_HOST_PORT:-5434}:5432"
+    volumes:
+      - order-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orders -d orders"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
   order-service:
     build: ./order-service
     image: saga-camel/order-service:local
@@ -39,8 +55,18 @@ services:
       PAYMENT_SERVICE_URL: http://payment-service:8083
       RISK_SERVICE_URL: http://risk-service:8084
       RISK_CALLBACK_URL: http://order-service:8081/orders/risk-webhook
+      ORDER_DB_URL: jdbc:postgresql://order-db:5432/orders
+      ORDER_DB_USER: orders
+      ORDER_DB_PASSWORD: orders
+      # Link de troca de pagamento: endereço que o cliente acessa e chave que o assina.
+      ORDER_PUBLIC_URL: http://localhost:${ORDER_HOST_PORT:-8081}
+      PAYMENT_LINK_SECRET: ${PAYMENT_LINK_SECRET:-local-compose-payment-link-secret}
+      PAYMENT_METHOD_TIMEOUT: ${PAYMENT_METHOD_TIMEOUT:-15m}
+      PAYMENT_METHOD_EXPIRY_CHECK_INTERVAL: ${PAYMENT_METHOD_EXPIRY_CHECK_INTERVAL:-30s}
     depends_on:
       lgtm:
+        condition: service_healthy
+      order-db:
         condition: service_healthy
       inventory-service:
         condition: service_started
@@ -106,3 +132,4 @@ services:
 
 volumes:
   inventory-db-data:
+  order-db-data:
