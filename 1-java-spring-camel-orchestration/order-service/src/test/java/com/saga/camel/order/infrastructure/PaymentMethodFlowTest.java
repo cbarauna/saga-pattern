@@ -41,7 +41,7 @@ class PaymentMethodFlowTest {
     OrderController controller;
 
     @Autowired
-    PaymentMethodExpiryJob expiryJob;
+    OrderExpiryJob expiryJob;
 
     @Autowired
     JdbcClient jdbc;

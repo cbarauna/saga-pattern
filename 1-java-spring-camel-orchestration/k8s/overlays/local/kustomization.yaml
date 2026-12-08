@@ -1,0 +1,52 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Ambiente local (Docker Desktop, kind, minikube): a aplicação da base mais a
+# infraestrutura que em produção seria gerenciada (bancos, RabbitMQ, SMTP, LGTM).
+#
+#   kubectl apply -k k8s/overlays/local
+#
+# As imagens são as do docker compose (saga-camel/<serviço>:local).
+
+namespace: saga-camel
+
+resources:
+  - namespace.yaml
+  - ../../base
+  - ingress.yaml
+  - infra/postgres.yaml
+  - infra/rabbitmq.yaml
+  - infra/mailpit.yaml
+  - infra/lgtm.yaml
+
+# Credenciais só para o ambiente local. O sufixo de hash no nome faz os pods
+# reiniciarem quando um valor muda. Em produção, venham de um gerenciador de
+# segredos (External Secrets, Sealed Secrets...) e não do repositório.
+secretGenerator:
+  - name: order-db-credentials
+    literals:
+      - username=orders
+      - password=orders-local
+  - name: inventory-db-credentials
+    literals:
+      - username=inventory
+      - password=inventory-local
+  - name: notification-db-credentials
+    literals:
+      - username=notifications
+      - password=notifications-local
+  - name: rabbitmq-credentials
+    literals:
+      - username=saga
+      - password=saga-local
+  - name: payment-link-secret
+    literals:
+      - secret=local-k8s-payment-link-secret-change-me
+
+# O link de troca de pagamento aponta para o port-forward do order-service. Com um
+# Ingress controller no cluster, troque por http://saga-camel.localhost.
+configMapGenerator:
+  - name: saga-camel-config
+    behavior: merge
+    literals:
+      - ORDER_PUBLIC_URL=http://localhost:8081

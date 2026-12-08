@@ -118,6 +118,34 @@ class JdbcOrderRepository implements OrderRepository {
 
     @Override
     @Transactional
+    public List<String> expireAwaitingRisk(Instant pendingSince) {
+        // Um só comando: apagar o checkout pendente e cancelar o pedido acontecem juntos.
+        // O webhook disputa a mesma linha de pending_risk_checkouts (DELETE ... RETURNING),
+        // então só um dos dois fica com o pedido; o outro vê o estado final.
+        List<Order> expired = jdbc.sql("""
+                        WITH expired AS (
+                            DELETE FROM pending_risk_checkouts p
+                             USING orders o
+                             WHERE p.order_id = o.order_id
+                               AND o.status = 'AWAITING_RISK'
+                               AND p.created_at <= :pendingSince
+                            RETURNING p.order_id
+                        )
+                        UPDATE orders
+                           SET status = 'CANCELLED', payment_method_deadline = NULL,
+                               stock_release_pending = TRUE, updated_at = now()
+                         WHERE order_id IN (SELECT order_id FROM expired)
+                        RETURNING
+                        """ + COLUMNS)
+                .param("pendingSince", timestamp(pendingSince))
+                .query(JdbcOrderRepository::map)
+                .list();
+        expired.forEach(order -> outbox.append(order, OrderEventType.CANCELLED));
+        return expired.stream().map(Order::getOrderId).toList();
+    }
+
+    @Override
+    @Transactional
     public void cancelWithPendingStockRelease(String orderId) {
         boolean wasCancelled = jdbc.sql("SELECT status FROM orders WHERE order_id = :orderId FOR UPDATE")
                 .param("orderId", orderId)

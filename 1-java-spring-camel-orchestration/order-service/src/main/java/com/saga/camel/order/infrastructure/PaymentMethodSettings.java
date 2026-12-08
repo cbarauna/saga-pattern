@@ -10,7 +10,7 @@ import java.time.Duration;
  *
  * @param timeout             prazo para o cliente enviar outra forma de pagamento
  * @param maxAttempts         tentativas de pagamento por pedido, contando a primeira
- * @param expiryCheckInterval intervalo do job que cancela pedidos fora do prazo
+ * @param expiryCheckInterval intervalo do job que cancela pedidos fora do prazo (também os de risco)
  * @param linkSecret          chave HMAC que assina o link de troca de pagamento
  * @param publicUrl           endereço público do order-service, usado para montar o link
  */

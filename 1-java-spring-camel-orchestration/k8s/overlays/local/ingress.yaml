@@ -1,0 +1,44 @@
+# Entrada HTTP de fora do cluster. Só o que é público passa:
+#   /orders/...    checkout, consulta do pedido e troca da forma de pagamento (order-service)
+#   /risk/webhook  resposta assíncrona do bureau de risco (risk-service)
+# Ficam de fora o Actuator, o OpenAPI dos serviços e o callback interno do
+# orquestrador (/orders/risk-webhook), que só o risk-service deve chamar.
+#
+# Precisa de um Ingress controller no cluster; sem ingressClassName, vale a classe
+# padrão dele. Sem controller, use o port-forward descrito no README.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: saga-camel
+  labels:
+    app.kubernetes.io/name: saga-camel
+spec:
+  rules:
+    # *.localhost resolve para 127.0.0.1 sem mexer no /etc/hosts.
+    - host: saga-camel.localhost
+      http:
+        paths:
+          # O Ingress não tem regra de bloqueio: o callback interno ganha uma regra Exact,
+          # que tem precedência sobre o Prefix /orders, e cai num backend que não tem essa
+          # rota (o risk-service responde 404). Assim ele nunca chega ao order-service.
+          - path: /orders/risk-webhook
+            pathType: Exact
+            backend:
+              service:
+                name: risk-service
+                port:
+                  name: http
+          - path: /orders
+            pathType: Prefix
+            backend:
+              service:
+                name: order-service
+                port:
+                  name: http
+          - path: /risk/webhook
+            pathType: Exact
+            backend:
+              service:
+                name: risk-service
+                port:
+                  name: http

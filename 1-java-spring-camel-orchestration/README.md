@@ -14,7 +14,7 @@ Infraestrutura no compose: PostgreSQL por serviço, RabbitMQ (eventos), Mailpit 
 
 ## Execução com Docker
 
-Cada serviço tem um `Dockerfile` multi-stage (build com Maven, imagem final só com o JRE, usuário sem root e jar em camadas). Para subir o cenário completo:
+Cada serviço tem um `Dockerfile` multi-stage (build com Maven, imagem final só com o JRE, usuário sem root com UID fixo 10001 e jar em camadas). Para subir o cenário completo:
 
 ```bash
 docker compose up --build
@@ -29,6 +29,76 @@ INVENTORY_HOST_PORT=18082 docker compose up --build
 ```
 
 As variáveis disponíveis são `ORDER_HOST_PORT`, `INVENTORY_HOST_PORT`, `PAYMENT_HOST_PORT`, `RISK_HOST_PORT`, `GRAFANA_HOST_PORT`, `OTLP_GRPC_HOST_PORT`, `OTLP_HTTP_HOST_PORT`, `INVENTORY_DB_HOST_PORT`, `ORDER_DB_HOST_PORT`, `NOTIFICATION_HOST_PORT`, `NOTIFICATION_DB_HOST_PORT`, `RABBITMQ_HOST_PORT`, `RABBITMQ_UI_HOST_PORT`, `MAILPIT_UI_HOST_PORT` e `MAILPIT_SMTP_HOST_PORT`.
+
+## Execução no Kubernetes
+
+Os manifestos ficam em [`k8s/`](./k8s/), organizados com Kustomize (embutido no `kubectl`):
+
+| Pasta | Conteúdo |
+| --- | --- |
+| `k8s/base/` | Deployment, Service e PodDisruptionBudget de cada serviço, e o ConfigMap `saga-camel-config` com os endereços e a telemetria |
+| `k8s/overlays/local/` | Namespace `saga-camel`, Ingress, infraestrutura de desenvolvimento (PostgreSQL, RabbitMQ, Mailpit e Grafana LGTM) e os Secrets de teste |
+
+Num cluster local (Docker Desktop com Kubernetes, kind ou minikube), gere as imagens e aplique o overlay:
+
+```bash
+docker compose build
+```
+
+```bash
+kubectl apply -k k8s/overlays/local
+```
+
+```bash
+kubectl -n saga-camel get pods -w
+```
+
+As imagens são `saga-camel/<serviço>:local` com `imagePullPolicy: IfNotPresent`. O Docker Desktop enxerga as imagens locais direto; no kind, carregue-as antes com `kind load docker-image saga-camel/order-service:local` (uma por serviço).
+
+Para acessar de fora do cluster, há dois caminhos.
+
+**Pelo Ingress.** O overlay cria o Ingress `saga-camel` no host `saga-camel.localhost`, que resolve para `127.0.0.1` sem mexer no `/etc/hosts`. Ele precisa de um Ingress controller no cluster (o Docker Desktop não traz um) e usa a classe padrão dele. Só o que é público passa:
+
+| Caminho | Serviço | Uso |
+| --- | --- | --- |
+| `/orders/...` | order-service | Checkout, consulta do pedido e troca da forma de pagamento |
+| `/risk/webhook` | risk-service | Resposta assíncrona do bureau de risco |
+
+O Actuator, o OpenAPI e o callback interno `/orders/risk-webhook` ficam de fora. O Ingress não tem regra de bloqueio, então o callback ganha uma regra `Exact`, que vence o prefixo `/orders`, e vai para um backend sem essa rota (404). Com o Ingress em uso, troque `ORDER_PUBLIC_URL` no overlay para `http://saga-camel.localhost`, para o link do e-mail apontar para ele.
+
+```bash
+curl -X POST http://saga-camel.localhost/orders/checkout -H 'Content-Type: application/json' -d '{"orderId":"k8s-1","productId":"PS5","quantity":1,"amount":100,"simulatePaymentFailure":false,"simulateRiskPending":false,"simulateRiskRejection":false}'
+```
+
+**Por port-forward**, sem controller:
+
+```bash
+kubectl -n saga-camel port-forward svc/order-service 8081:8081
+```
+
+```bash
+kubectl -n saga-camel port-forward svc/mailpit 8025:8025
+```
+
+```bash
+kubectl -n saga-camel port-forward svc/lgtm 3000:3000
+```
+
+O que os manifestos já trazem:
+
+- **Entrada única.** O Ingress expõe só os caminhos públicos; o resto fica dentro do cluster.
+- **Descoberta pelo DNS dos Services.** `http://inventory-service:8082` resolve para os pods do inventory; não há Eureka.
+- **Probes.** A `startupProbe` dá tempo à subida da JVM. A `livenessProbe` usa `/actuator/health/liveness` e a `readinessProbe` usa `/actuator/health/readiness`, que inclui o banco nos serviços com estado (e o RabbitMQ no notification).
+- **Desligamento gracioso.** `preStop` espera 5 s para o pod sair dos endpoints antes de receber o SIGTERM, e o Spring tem até 20 s para terminar as requisições (`terminationGracePeriodSeconds: 40`). A ação `sleep` no `preStop` exige Kubernetes 1.30 ou mais novo.
+- **Réplicas.** order, inventory e notification têm 2 réplicas, espalhadas entre nós e protegidas por PodDisruptionBudget. O estado deles fica no PostgreSQL; o outbox usa `FOR UPDATE SKIP LOCKED`, então as duas réplicas publicam sem duplicar. payment e risk ficam com 1 réplica porque guardam estado em memória (pagamentos já feitos e análises pendentes); para escalar, esse estado precisa ir para um banco.
+- **Segurança.** Usuário sem root (UID 10001, também nos Dockerfiles), sistema de arquivos somente leitura com só `/tmp` gravável, nenhuma capability e `seccompProfile: RuntimeDefault`. O compose aplica as mesmas restrições.
+- **Configuração.** Endereços e telemetria vêm do ConfigMap; senhas e a chave do link de pagamento vêm de Secrets (`order-db-credentials`, `inventory-db-credentials`, `notification-db-credentials`, `rabbitmq-credentials`, `payment-link-secret`).
+
+O overlay `local` é só para desenvolvimento: os Secrets estão escritos no `kustomization.yaml` e a infraestrutura roda em pods simples com volumes de 1 GiB. Num ambiente real, crie um overlay próprio que:
+
+- traga os Secrets de um cofre (External Secrets, Sealed Secrets) em vez do `secretGenerator`;
+- use PostgreSQL e RabbitMQ gerenciados (ou operadores) e um coletor OpenTelemetry de verdade, ajustando `OTEL_EXPORTER_OTLP_ENDPOINT`;
+- defina o host público e o TLS do Ingress (ou migre para a Gateway API), aponte `ORDER_PUBLIC_URL` para esse endereço e publique as imagens num registry, com tag por versão.
 
 ## Bancos de dados
 
@@ -86,6 +156,23 @@ Para ver a expiração sem esperar 15 minutos:
 PAYMENT_METHOD_TIMEOUT=20s PAYMENT_METHOD_EXPIRY_CHECK_INTERVAL=5s docker compose up --build
 ```
 
+## Prazo da análise de risco
+
+Quando o bureau responde `PENDING`, o pedido fica em `AWAITING_RISK` com o estoque reservado, esperando o webhook. Se o webhook não chegar em `RISK_DECISION_TIMEOUT` (padrão 30 min), o pedido é cancelado, o estoque é devolvido e o cliente recebe o e-mail de pedido cancelado.
+
+- O prazo conta a partir de cada análise pendente: uma nova forma de pagamento que caia de novo em `PENDING` ganha um prazo novo.
+- O mesmo job da troca de pagamento faz a checagem, no intervalo `PAYMENT_METHOD_EXPIRY_CHECK_INTERVAL`. Se a devolução do estoque falhar, ele tenta de novo na próxima rodada.
+- Cancelar e descartar o checkout pendente é um único comando no banco, que disputa a mesma linha com o webhook. Só um dos dois fica com o pedido, mesmo com duas réplicas.
+- Um webhook que chegue depois do prazo não retoma a saga: o order-service responde com o estado atual (`CANCELLED`) e não cobra nada.
+
+Para ver o cancelamento sem esperar 30 minutos:
+
+```bash
+RISK_DECISION_TIMEOUT=20s PAYMENT_METHOD_EXPIRY_CHECK_INTERVAL=5s docker compose up --build
+```
+
+Faça um checkout com `"simulateRiskPending": true` e não envie o webhook: em cerca de 25 segundos o pedido fica `CANCELLED`.
+
 ## Notificações
 
 O order-service publica eventos do pedido no RabbitMQ (exchange `order.events`, routing key = tipo do evento) e o notification-service envia um e-mail para cada um:
@@ -95,7 +182,7 @@ O order-service publica eventos do pedido no RabbitMQ (exchange `order.events`, 
 | `order.received` | Checkout aceito | Pedido recebido |
 | `order.confirmed` | Pagamento aprovado e pedido confirmado | Pedido processado com sucesso |
 | `order.payment-action-required` | Pagamento recusado ou risco negado | Link para escolher outra forma de pagamento, com o prazo |
-| `order.cancelled` | Sem estoque, prazo vencido, tentativas esgotadas ou serviço indisponível | Pedido cancelado |
+| `order.cancelled` | Sem estoque, prazo vencido (forma de pagamento ou bureau de risco), tentativas esgotadas ou serviço indisponível | Pedido cancelado |
 
 O destinatário é o `customerEmail` do checkout (opcional; sem ele a notificação é registrada como `SKIPPED`):
 

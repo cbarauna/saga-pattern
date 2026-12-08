@@ -25,6 +25,13 @@ public interface OrderRepository {
     List<String> expireAwaitingPaymentMethod(Instant now);
 
     /**
+     * Cancela os pedidos em AWAITING_RISK cuja análise ficou pendente desde antes de
+     * {@code pendingSince}, descarta o checkout pendente (um webhook atrasado não retoma
+     * mais a saga) e os marca para devolver o estoque; devolve os ids.
+     */
+    List<String> expireAwaitingRisk(Instant pendingSince);
+
+    /**
      * Cancela o pedido fora da saga do Camel (continuação após o webhook de risco ou
      * uma nova forma de pagamento) e o marca para devolver o estoque.
      */

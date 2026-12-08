@@ -1,0 +1,46 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Só os serviços da aplicação, sem depender de ambiente. Bancos, RabbitMQ, SMTP,
+# coletor de telemetria e Secrets vêm do overlay (overlays/local sobe tudo no
+# cluster; em produção seriam serviços gerenciados e Secrets externos).
+#
+# Secrets esperados (chaves username/password, exceto payment-link-secret → secret):
+#   order-db-credentials, inventory-db-credentials, notification-db-credentials,
+#   rabbitmq-credentials, payment-link-secret
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: saga-camel
+    includeSelectors: false
+    includeTemplates: true
+
+resources:
+  - order-service
+  - inventory-service
+  - payment-service
+  - risk-service
+  - notification-service
+
+# Configuração comum, lida por todos os pods (envFrom). Os endereços dos serviços
+# usam o DNS dos Services; os de infraestrutura são sobrescritos pelo overlay.
+configMapGenerator:
+  - name: saga-camel-config
+    literals:
+      - INVENTORY_SERVICE_URL=http://inventory-service:8082
+      - PAYMENT_SERVICE_URL=http://payment-service:8083
+      - RISK_SERVICE_URL=http://risk-service:8084
+      - RISK_CALLBACK_URL=http://order-service:8081/orders/risk-webhook
+      - ORDER_DB_URL=jdbc:postgresql://order-db:5432/orders
+      - INVENTORY_DB_URL=jdbc:postgresql://inventory-db:5432/inventory
+      - NOTIFICATION_DB_URL=jdbc:postgresql://notification-db:5432/notifications
+      - RABBITMQ_HOST=rabbitmq
+      - RABBITMQ_PORT=5672
+      - SMTP_HOST=mailpit
+      - SMTP_PORT=1025
+      - ORDER_PUBLIC_URL=http://localhost:8081
+      - PAYMENT_METHOD_TIMEOUT=15m
+      - RISK_DECISION_TIMEOUT=30m
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://lgtm:4318
+      - OTLP_METRICS_EXPORT_ENABLED=true
+      - LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs

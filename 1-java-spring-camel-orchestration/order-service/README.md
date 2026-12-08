@@ -24,7 +24,8 @@ Variáveis opcionais:
 - `ORDER_DB_URL`, `ORDER_DB_USER`, `ORDER_DB_PASSWORD`: padrão `jdbc:postgresql://localhost:5434/orders`, `orders`, `orders`
 - `PAYMENT_METHOD_TIMEOUT`: prazo para enviar outra forma de pagamento, padrão `15m`
 - `PAYMENT_METHOD_MAX_ATTEMPTS`: tentativas de pagamento por pedido, padrão `3`
-- `PAYMENT_METHOD_EXPIRY_CHECK_INTERVAL`: intervalo do job de expiração, padrão `30s`
+- `PAYMENT_METHOD_EXPIRY_CHECK_INTERVAL`: intervalo do job de expiração (forma de pagamento e risco), padrão `30s`
+- `RISK_DECISION_TIMEOUT`: prazo para o webhook do bureau chegar; depois dele o pedido é cancelado e o estoque devolvido, padrão `30m`
 - `PAYMENT_LINK_SECRET`: chave que assina o link de troca de pagamento (troque fora do ambiente local)
 - `ORDER_PUBLIC_URL`: endereço usado no link, padrão `http://localhost:8081`
 - `RABBITMQ_HOST` / `RABBITMQ_PORT`: broker dos eventos do pedido, padrão `localhost` / `5673`
@@ -35,9 +36,9 @@ Variáveis opcionais:
 - `POST /orders/checkout`: inicia a saga.
 - `GET /orders/{orderId}`: consulta o pedido.
 - `POST /orders/{orderId}/payment-method?token=...`: envia outra forma de pagamento para um pedido em `AWAITING_PAYMENT_METHOD`.
-- `POST /orders/risk-webhook`: callback usado pelo serviço de risco.
+- `POST /orders/risk-webhook`: callback interno usado pelo serviço de risco (não passa pelo Ingress).
 
-Um checkout pendente retorna HTTP 202 e status `AWAITING_RISK`. O pagamento só é chamado depois do webhook aprovado.
+Um checkout pendente retorna HTTP 202 e status `AWAITING_RISK`. O pagamento só é chamado depois do webhook aprovado. Sem webhook em `RISK_DECISION_TIMEOUT`, o pedido é cancelado; veja [Prazo da análise de risco](../README.md#prazo-da-análise-de-risco).
 
 O checkout aceita `customerEmail` (opcional), destinatário das notificações. Cada mudança relevante do pedido gera um evento (`order.received`, `order.confirmed`, `order.payment-action-required`, `order.cancelled`) gravado no outbox e publicado no RabbitMQ; veja [Notificações](../README.md#notificações).
 

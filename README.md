@@ -38,7 +38,18 @@ Se o estoque, a análise de risco ou o pagamento falhar, o pedido é cancelado e
 | [Go + gRPC](./3-go-grpc-orchestration/) | Orquestração | gRPC interno + HTTP externo | `localhost:8101` | `localhost:8102` |
 | [Go + RabbitMQ](./4-go-rabbitmq-choreography/) | Coreografia | Eventos RabbitMQ | `localhost:8111` | `localhost:8112` |
 
-Os cenários usam armazenamento em memória thread-safe e começam com cinco unidades do produto `PS5`. Não há dependência de banco de dados.
+Todos os cenários começam com cinco unidades do produto `PS5`. Os cenários 2, 3 e 4 usam armazenamento em memória thread-safe e não dependem de banco de dados.
+
+O cenário [Java + Camel](./1-java-spring-camel-orchestration/) é o piloto da evolução para produção e já tem tudo que os outros ainda vão receber:
+
+- Dockerfiles, `docker compose` e manifestos do Kubernetes com Kustomize (probes, Ingress, Secrets, réplicas e PodDisruptionBudget);
+- telemetria com OpenTelemetry e Grafana LGTM, com o pedido rastreável pelo `orderId`;
+- PostgreSQL com Flyway no order, no inventory e no notification;
+- retry com backoff só para falhas temporárias, com serviços idempotentes;
+- troca da forma de pagamento por link assinado, com prazo, e prazo para a resposta do bureau de risco;
+- `notification-service` com transactional outbox, RabbitMQ, deduplicação e DLQ.
+
+Os detalhes estão no [README do cenário](./1-java-spring-camel-orchestration/README.md).
 
 ## Documentação OpenAPI
 
@@ -50,6 +61,7 @@ Cada serviço HTTP publica documentação interativa em `/docs`.
 | Java + Camel: inventory | [localhost:8082/docs](http://localhost:8082/docs) | [localhost:8082/openapi.yaml](http://localhost:8082/openapi.yaml) |
 | Java + Camel: payment | [localhost:8083/docs](http://localhost:8083/docs) | [localhost:8083/openapi.yaml](http://localhost:8083/openapi.yaml) |
 | Java + Camel: risk | [localhost:8084/docs](http://localhost:8084/docs) | [localhost:8084/openapi.yaml](http://localhost:8084/openapi.yaml) |
+| Java + Camel: notification | [localhost:8085/docs](http://localhost:8085/docs) | [localhost:8085/openapi.yaml](http://localhost:8085/openapi.yaml) |
 | Java + RabbitMQ: order | [localhost:8091/docs](http://localhost:8091/docs) | [localhost:8091/openapi.yaml](http://localhost:8091/openapi.yaml) |
 | Java + RabbitMQ: inventory | [localhost:8092/docs](http://localhost:8092/docs) | [localhost:8092/openapi.yaml](http://localhost:8092/openapi.yaml) |
 | Java + RabbitMQ: risk | [localhost:8094/docs](http://localhost:8094/docs) | [localhost:8094/openapi.yaml](http://localhost:8094/openapi.yaml) |
@@ -198,7 +210,9 @@ Os testes cobrem regras de domínio, compensação, handlers de eventos, aprova�
 │   ├── order-service/
 │   ├── inventory-service/
 │   ├── risk-service/
-│   └── payment-service/
+│   ├── payment-service/
+│   ├── notification-service/
+│   └── k8s/
 ├── 2-java-spring-rabbitmq-choreography/
 │   ├── order-service/
 │   ├── inventory-service/
@@ -222,4 +236,6 @@ Os testes cobrem regras de domínio, compensação, handlers de eventos, aprova�
 
 ## Escopo do projeto
 
-Este repositório prioriza clareza didática. Para produção, ainda seriam necessários persistência, idempotência distribuída, transactional outbox, retries com backoff, dead-letter queues, autenticação de webhook, observabilidade, timeouts de negócio e recuperação de sagas após reinício.
+Este repositório prioriza clareza didática. Nos cenários 2, 3 e 4, ainda faltam para produção persistência, idempotência distribuída, transactional outbox, retries com backoff, dead-letter queues, observabilidade, timeouts de negócio e recuperação de sagas após reinício. O piloto Java + Camel já resolve esses pontos e vai servir de referência para os outros.
+
+Em todos os cenários, inclusive no piloto, ainda falta a autenticação do webhook do bureau de risco.

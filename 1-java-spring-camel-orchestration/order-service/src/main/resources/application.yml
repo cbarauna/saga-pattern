@@ -38,10 +38,15 @@ order:
     timeout: ${PAYMENT_METHOD_TIMEOUT:15m}
     # Tentativas de pagamento por pedido, contando a primeira.
     max-attempts: ${PAYMENT_METHOD_MAX_ATTEMPTS:3}
+    # Intervalo do job que cancela pedidos vencidos (forma de pagamento e risco).
     expiry-check-interval: ${PAYMENT_METHOD_EXPIRY_CHECK_INTERVAL:30s}
     # Chave HMAC do link de troca de pagamento. Em produção venha de um Secret.
     link-secret: ${PAYMENT_LINK_SECRET:dev-only-payment-link-secret-change-me}
     public-url: ${ORDER_PUBLIC_URL:http://localhost:8081}
+  risk-decision:
+    # Prazo para o bureau responder pelo webhook; vencido, o pedido é cancelado e o
+    # estoque devolvido pelo mesmo job da expiração da forma de pagamento.
+    timeout: ${RISK_DECISION_TIMEOUT:30m}
   outbox:
     # Intervalo do relay que publica os eventos do outbox no RabbitMQ.
     relay-interval: ${OUTBOX_RELAY_INTERVAL:1s}

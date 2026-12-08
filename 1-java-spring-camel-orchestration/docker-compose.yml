@@ -12,6 +12,17 @@ x-telemetry: &telemetry
   OTLP_METRICS_EXPORT_ENABLED: "true"
   LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
 
+# Mesmas restrições de segurança dos manifestos do Kubernetes (k8s/): usuário sem
+# root, sistema de arquivos somente leitura (só /tmp gravável) e nenhuma capability.
+x-hardening: &hardening
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
 services:
   lgtm:
     image: grafana/otel-lgtm:latest
@@ -64,6 +75,7 @@ services:
       retries: 20
 
   order-service:
+    <<: *hardening
     build: ./order-service
     image: saga-camel/order-service:local
     ports:
@@ -82,6 +94,7 @@ services:
       PAYMENT_LINK_SECRET: ${PAYMENT_LINK_SECRET:-local-compose-payment-link-secret}
       PAYMENT_METHOD_TIMEOUT: ${PAYMENT_METHOD_TIMEOUT:-15m}
       PAYMENT_METHOD_EXPIRY_CHECK_INTERVAL: ${PAYMENT_METHOD_EXPIRY_CHECK_INTERVAL:-30s}
+      RISK_DECISION_TIMEOUT: ${RISK_DECISION_TIMEOUT:-30m}
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672
     depends_on:
@@ -117,6 +130,7 @@ services:
       retries: 20
 
   inventory-service:
+    <<: *hardening
     build: ./inventory-service
     image: saga-camel/inventory-service:local
     ports:
@@ -133,6 +147,7 @@ services:
         condition: service_healthy
 
   payment-service:
+    <<: *hardening
     build: ./payment-service
     image: saga-camel/payment-service:local
     ports:
@@ -144,6 +159,7 @@ services:
         condition: service_healthy
 
   risk-service:
+    <<: *hardening
     build: ./risk-service
     image: saga-camel/risk-service:local
     ports:
@@ -171,6 +187,7 @@ services:
       retries: 20
 
   notification-service:
+    <<: *hardening
     build: ./notification-service
     image: saga-camel/notification-service:local
     ports:

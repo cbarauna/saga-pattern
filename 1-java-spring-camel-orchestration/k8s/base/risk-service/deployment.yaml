@@ -1,0 +1,97 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: risk-service
+  labels:
+    app.kubernetes.io/name: risk-service
+    app.kubernetes.io/component: backend
+  annotations:
+    description: "Análise de risco e webhook do bureau"
+spec:
+  # Uma réplica: as análises pendentes ficam em memória. Com mais réplicas, o webhook do bureau
+  # poderia cair num pod que não conhece a análise. Para escalar, mova o estado para um banco.
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: risk-service
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: risk-service
+        app.kubernetes.io/component: backend
+    spec:
+      # O Spring tem até 20 s para terminar as requisições em andamento (graceful shutdown).
+      terminationGracePeriodSeconds: 40
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: risk-service
+      containers:
+        - name: app
+          image: saga-camel/risk-service:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8084
+          envFrom:
+            - configMapRef:
+                name: saga-camel-config
+          resources:
+            requests:
+              cpu: 100m
+              memory: 384Mi
+            limits:
+              # A imagem usa -XX:MaxRAMPercentage=75: o heap acompanha este limite.
+              memory: 768Mi
+          # O JVM leva alguns segundos para subir: a startupProbe segura liveness e readiness até lá.
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            periodSeconds: 5
+            failureThreshold: 3
+          lifecycle:
+            # Dá tempo para o pod sair dos endpoints do Service antes do shutdown começar.
+            preStop:
+              sleep:
+                seconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            # Único diretório gravável: o Tomcat e o JVM usam /tmp.
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
