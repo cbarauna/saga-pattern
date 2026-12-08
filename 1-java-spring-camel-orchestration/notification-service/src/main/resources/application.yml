@@ -1,0 +1,85 @@
+server:
+  port: 8085
+
+spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  application:
+    name: camel-notification-service
+  # Fora do Docker aponta para o Postgres do compose publicado em 5435.
+  datasource:
+    url: ${NOTIFICATION_DB_URL:jdbc:postgresql://localhost:5435/notifications}
+    username: ${NOTIFICATION_DB_USER:notifications}
+    password: ${NOTIFICATION_DB_PASSWORD:notifications}
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5673}
+    username: ${RABBITMQ_USER:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    listener:
+      simple:
+        # Continua o trace do pedido (traceparent/baggage vindos do order-service).
+        observation-enabled: true
+        # Até 3 tentativas por mensagem (ex.: SMTP fora); esgotadas, vai para a DLQ.
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: ${NOTIFICATION_MAX_ATTEMPTS:3}
+          initial-interval: ${NOTIFICATION_RETRY_INITIAL_INTERVAL:1s}
+          multiplier: 2
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:1025}
+    properties:
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
+
+notification:
+  from: ${NOTIFICATION_FROM:Saga Shop <pedidos@saga-shop.example>}
+  # Fuso usado para mostrar prazos ao cliente.
+  time-zone: ${NOTIFICATION_TIME_ZONE:America/Sao_Paulo}
+
+springdoc:
+  api-docs:
+    path: /openapi
+  swagger-ui:
+    path: /docs
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db,rabbit
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
+    baggage:
+      # orderId viaja nos headers (W3C baggage) e entra no MDC/logs de cada serviço.
+      remote-fields: orderId
+      tag-fields: orderId
+      correlation:
+        fields: orderId
+  opentelemetry:
+    resource-attributes:
+      service.namespace: saga-camel
+  otlp:
+    metrics:
+      export:
+        # Desligado ao rodar fora do Docker, onde não há coletor; o compose liga.
+        enabled: ${OTLP_METRICS_EXPORT_ENABLED:false}
+  health:
+    # O SMTP fora não tira o serviço do ar: as mensagens esperam no retry/DLQ.
+    mail:
+      enabled: false
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true

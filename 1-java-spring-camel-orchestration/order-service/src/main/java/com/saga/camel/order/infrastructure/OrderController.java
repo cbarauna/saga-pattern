@@ -79,7 +79,8 @@ public class OrderController {
         // O orderId entra como baggage: segue nos headers para os outros serviços e aparece em todos os logs.
         return withOrderId(request.orderId(), () -> {
             log.info("Checkout recebido para o pedido {}", request.orderId());
-            Order order = new Order(request.orderId(), request.productId(), request.quantity(), request.amount());
+            Order order = new Order(request.orderId(), request.productId(), request.quantity(), request.amount(),
+                    request.customerEmail());
             if (!orderRepository.insert(order)) {
                 log.warn("Checkout recusado: o pedido {} já existe", request.orderId());
                 return orderRepository.findById(request.orderId())
@@ -135,7 +136,8 @@ public class OrderController {
                     Boolean.TRUE.equals(body.simulatePaymentFailure()),
                     Boolean.TRUE.equals(body.simulateRiskPending()),
                     Boolean.TRUE.equals(body.simulateRiskRejection()),
-                    body.simulatePaymentTransientFailures());
+                    body.simulatePaymentTransientFailures(),
+                    order.getCustomerEmail());
             try {
                 producerTemplate.requestBody("direct:retryWithNewPaymentMethod", request);
                 return respond(orderId);

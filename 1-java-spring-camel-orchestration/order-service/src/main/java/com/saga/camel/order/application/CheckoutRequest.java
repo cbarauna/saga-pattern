@@ -11,6 +11,8 @@ public record CheckoutRequest(
         boolean simulateRiskPending,
         boolean simulateRiskRejection,
         // Opcional: quantas chamadas ao payment respondem 503 antes de processar (teste do retry).
-        Integer simulatePaymentTransientFailures
+        Integer simulatePaymentTransientFailures,
+        // Destinatário das notificações do pedido (opcional; sem ele nenhum e-mail é enviado).
+        String customerEmail
 ) {
 }

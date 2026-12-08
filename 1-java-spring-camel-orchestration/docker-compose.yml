@@ -28,6 +28,25 @@ services:
       retries: 30
       start_period: 10s
 
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    ports:
+      # 5673/15673 no host para não disputar com outro RabbitMQ local.
+      - "${RABBITMQ_HOST_PORT:-5673}:5672"
+      - "${RABBITMQ_UI_HOST_PORT:-15673}:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  mailpit:
+    # Servidor SMTP de testes: guarda os e-mails e mostra numa interface web.
+    image: axllent/mailpit:latest
+    ports:
+      - "${MAILPIT_UI_HOST_PORT:-8025}:8025"
+      - "${MAILPIT_SMTP_HOST_PORT:-1025}:1025"
+
   order-db:
     image: postgres:17-alpine
     environment:
@@ -63,11 +82,16 @@ services:
       PAYMENT_LINK_SECRET: ${PAYMENT_LINK_SECRET:-local-compose-payment-link-secret}
       PAYMENT_METHOD_TIMEOUT: ${PAYMENT_METHOD_TIMEOUT:-15m}
       PAYMENT_METHOD_EXPIRY_CHECK_INTERVAL: ${PAYMENT_METHOD_EXPIRY_CHECK_INTERVAL:-30s}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
     depends_on:
       lgtm:
         condition: service_healthy
       order-db:
         condition: service_healthy
+      # Sem o broker o order continua funcionando: os eventos esperam no outbox.
+      rabbitmq:
+        condition: service_started
       inventory-service:
         condition: service_started
       payment-service:
@@ -130,6 +154,47 @@ services:
       lgtm:
         condition: service_healthy
 
+  notification-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: notifications
+      POSTGRES_USER: notifications
+      POSTGRES_PASSWORD: notifications
+    ports:
+      - "${NOTIFICATION_DB_HOST_PORT:-5435}:5432"
+    volumes:
+      - notification-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U notifications -d notifications"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  notification-service:
+    build: ./notification-service
+    image: saga-camel/notification-service:local
+    ports:
+      - "${NOTIFICATION_HOST_PORT:-8085}:8085"
+    environment:
+      <<: *telemetry
+      NOTIFICATION_DB_URL: jdbc:postgresql://notification-db:5432/notifications
+      NOTIFICATION_DB_USER: notifications
+      NOTIFICATION_DB_PASSWORD: notifications
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+    depends_on:
+      lgtm:
+        condition: service_healthy
+      notification-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+
 volumes:
   inventory-db-data:
   order-db-data:
+  notification-db-data:

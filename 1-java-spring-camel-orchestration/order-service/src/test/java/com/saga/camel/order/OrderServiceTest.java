@@ -14,7 +14,7 @@ class OrderServiceTest {
 
     @Test
     void shouldTransitionOrderThroughItsStates() {
-        Order order = new Order("ord-1", "PS5", 1, new BigDecimal("3500.00"));
+        Order order = new Order("ord-1", "PS5", 1, new BigDecimal("3500.00"), "ana@customers.example");
         assertEquals(OrderStatus.PENDING, order.getStatus());
         assertEquals(1, order.getPaymentAttempts());
 

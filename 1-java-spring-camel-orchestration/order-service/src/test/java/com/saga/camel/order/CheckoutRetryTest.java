@@ -27,7 +27,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = {
         "saga.retry.max-attempts=3",
         "saga.retry.initial-delay-ms=10",
-        "order.payment-method.expiry-check-interval=1h"
+        "order.payment-method.expiry-check-interval=1h",
+        "order.outbox.relay-interval=1h"
 })
 @Import(PostgresTestcontainersConfiguration.class)
 class CheckoutRetryTest {
@@ -121,6 +122,6 @@ class CheckoutRetryTest {
 
     private ResponseEntity<CheckoutResponse> checkout(String orderId) {
         return controller.checkout(new CheckoutRequest(
-                orderId, "PS5", 1, new BigDecimal("100.00"), false, false, false, null));
+                orderId, "PS5", 1, new BigDecimal("100.00"), false, false, false, null, orderId + "@customers.example"));
     }
 }

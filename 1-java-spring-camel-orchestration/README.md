@@ -8,6 +8,9 @@ Cenário piloto da evolução do projeto: as melhorias (contêineres, telemetria
 | [inventory-service](./inventory-service/) | `8082` | Reserva e devolução de estoque |
 | [payment-service](./payment-service/) | `8083` | Cobrança |
 | [risk-service](./risk-service/) | `8084` | Análise de risco e webhook do bureau |
+| [notification-service](./notification-service/) | `8085` | E-mails ao cliente a partir dos eventos do pedido |
+
+Infraestrutura no compose: PostgreSQL por serviço, RabbitMQ (eventos), Mailpit (SMTP de testes) e Grafana LGTM (telemetria).
 
 ## Execução com Docker
 
@@ -25,7 +28,7 @@ Se alguma porta padrão já estiver ocupada na máquina, troque só a porta publ
 INVENTORY_HOST_PORT=18082 docker compose up --build
 ```
 
-As variáveis disponíveis são `ORDER_HOST_PORT`, `INVENTORY_HOST_PORT`, `PAYMENT_HOST_PORT`, `RISK_HOST_PORT`, `GRAFANA_HOST_PORT`, `OTLP_GRPC_HOST_PORT`, `OTLP_HTTP_HOST_PORT`, `INVENTORY_DB_HOST_PORT` e `ORDER_DB_HOST_PORT`.
+As variáveis disponíveis são `ORDER_HOST_PORT`, `INVENTORY_HOST_PORT`, `PAYMENT_HOST_PORT`, `RISK_HOST_PORT`, `GRAFANA_HOST_PORT`, `OTLP_GRPC_HOST_PORT`, `OTLP_HTTP_HOST_PORT`, `INVENTORY_DB_HOST_PORT`, `ORDER_DB_HOST_PORT`, `NOTIFICATION_HOST_PORT`, `NOTIFICATION_DB_HOST_PORT`, `RABBITMQ_HOST_PORT`, `RABBITMQ_UI_HOST_PORT`, `MAILPIT_UI_HOST_PORT` e `MAILPIT_SMTP_HOST_PORT`.
 
 ## Bancos de dados
 
@@ -34,9 +37,10 @@ Cada serviço com estado tem o seu PostgreSQL (um banco por serviço), com o sch
 | Serviço | Contêiner | Porta no host | O que guarda |
 | --- | --- | --- | --- |
 | inventory-service | `inventory-db` | `5433` | Saldo por produto e reservas por pedido |
-| order-service | `order-db` | `5434` | Pedidos, tentativas de pagamento e checkouts aguardando o webhook de risco |
+| order-service | `order-db` | `5434` | Pedidos, tentativas de pagamento, checkouts aguardando o webhook de risco e o outbox de eventos |
+| notification-service | `notification-db` | `5435` | Notificações enviadas, para não repetir e-mails |
 
-As portas fogem da `5432` para não disputar com outro Postgres local (variáveis `INVENTORY_DB_HOST_PORT` e `ORDER_DB_HOST_PORT`). Os volumes mantêm os dados entre reinícios; `docker compose down -v` apaga tudo.
+As portas fogem da `5432` para não disputar com outro Postgres local (variáveis `*_DB_HOST_PORT`). Os volumes mantêm os dados entre reinícios; `docker compose down -v` apaga tudo.
 
 ### Inventory
 
@@ -82,6 +86,35 @@ Para ver a expiração sem esperar 15 minutos:
 PAYMENT_METHOD_TIMEOUT=20s PAYMENT_METHOD_EXPIRY_CHECK_INTERVAL=5s docker compose up --build
 ```
 
+## Notificações
+
+O order-service publica eventos do pedido no RabbitMQ (exchange `order.events`, routing key = tipo do evento) e o notification-service envia um e-mail para cada um:
+
+| Evento | Quando | E-mail ao cliente |
+| --- | --- | --- |
+| `order.received` | Checkout aceito | Pedido recebido |
+| `order.confirmed` | Pagamento aprovado e pedido confirmado | Pedido processado com sucesso |
+| `order.payment-action-required` | Pagamento recusado ou risco negado | Link para escolher outra forma de pagamento, com o prazo |
+| `order.cancelled` | Sem estoque, prazo vencido, tentativas esgotadas ou serviço indisponível | Pedido cancelado |
+
+O destinatário é o `customerEmail` do checkout (opcional; sem ele a notificação é registrada como `SKIPPED`):
+
+```bash
+curl -X POST localhost:8081/orders/checkout -H 'Content-Type: application/json' -d '{
+  "orderId":"n-1","productId":"PS5","quantity":1,"amount":100,"customerEmail":"ana@clientes.example",
+  "simulatePaymentFailure":true,"simulateRiskPending":false,"simulateRiskRejection":false}'
+```
+
+Os e-mails ficam no Mailpit: [http://localhost:8025](http://localhost:8025). O link do e-mail de troca de pagamento é o mesmo `paymentMethodUrl` da resposta do checkout.
+
+**O motivo da recusa nunca sai do order-service.** O evento `order.payment-action-required` não tem campo de motivo, e o e-mail é o mesmo para pagamento recusado e risco negado.
+
+**Nenhum evento se perde (transactional outbox).** O evento é gravado na tabela `outbox_events` na mesma transação que muda o pedido, e um relay o publica a cada segundo, marcando-o só depois da confirmação do broker. Com o RabbitMQ fora, o checkout continua funcionando e os eventos esperam no outbox.
+
+**Nenhum e-mail sai duas vezes.** A entrega é "pelo menos uma vez", então um evento pode chegar repetido. O notification-service registra cada notificação por `dedupeKey` (pedido + tipo, e a tentativa no caso da troca de pagamento) antes de enviar e ignora a repetição. Se o SMTP falhar, a mensagem é tentada até 3 vezes e depois vai para a DLQ `notification.order-events.dlq`.
+
+O trace do pedido continua no notification-service: o evento leva o `traceparent` de onde nasceu e o `orderId` como baggage.
+
 ## Retry e idempotência
 
 Toda chamada externa tem até 3 tentativas no total, com espera crescente entre elas (200 ms e 400 ms por padrão):
@@ -99,6 +132,7 @@ Repetir uma chamada é seguro porque os serviços são idempotentes por `orderId
 | payment | Devolve o resultado da primeira cobrança da mesma tentativa (`paymentAttemptId`), sem cobrar outra vez |
 | risk | Mantém o callback registrado na primeira análise |
 | order (webhook de risco) | Responde com o estado atual do pedido, sem reprocessar |
+| notification | Não envia de novo o e-mail de um evento já notificado |
 
 Para ver o retry em ação, `simulatePaymentTransientFailures` faz o payment responder 503 nas primeiras chamadas do pedido:
 

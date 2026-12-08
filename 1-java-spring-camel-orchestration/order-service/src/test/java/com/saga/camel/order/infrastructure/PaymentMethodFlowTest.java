@@ -29,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "saga.retry.initial-delay-ms=10",
         "order.payment-method.max-attempts=3",
         "order.payment-method.expiry-check-interval=1h",
+        "order.outbox.relay-interval=1h",
         "order.payment-method.public-url=https://shop.example"
 })
 @Import(PostgresTestcontainersConfiguration.class)
@@ -156,7 +157,7 @@ class PaymentMethodFlowTest {
 
     private ResponseEntity<CheckoutResponse> checkout(String orderId) {
         return controller.checkout(new CheckoutRequest(
-                orderId, "PS5", 1, new BigDecimal("100.00"), false, false, false, null));
+                orderId, "PS5", 1, new BigDecimal("100.00"), false, false, false, null, orderId + "@customers.example"));
     }
 
     private ResponseEntity<CheckoutResponse> changePaymentMethod(String orderId, String token, PaymentMethodRequest body) {

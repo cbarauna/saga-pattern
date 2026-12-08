@@ -1,10 +1,12 @@
 package com.saga.camel.order.infrastructure;
 
 import com.saga.camel.order.domain.Order;
+import com.saga.camel.order.domain.OrderEventType;
 import com.saga.camel.order.domain.OrderRepository;
 import com.saga.camel.order.domain.OrderStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -17,31 +19,44 @@ import java.util.Optional;
 class JdbcOrderRepository implements OrderRepository {
 
     private static final String COLUMNS = """
-            order_id, product_id, quantity, amount, status, payment_attempts, payment_method, payment_method_deadline""";
+            order_id, product_id, quantity, amount, customer_email, status, payment_attempts, payment_method,
+            payment_method_deadline""";
 
     private final JdbcClient jdbc;
+    private final OutboxWriter outbox;
 
-    JdbcOrderRepository(JdbcClient jdbc) {
+    JdbcOrderRepository(JdbcClient jdbc, OutboxWriter outbox) {
         this.jdbc = jdbc;
+        this.outbox = outbox;
     }
 
+    // Toda escrita que muda o pedido grava os eventos dele no outbox na mesma transação.
+
     @Override
+    @Transactional
     public boolean insert(Order order) {
-        return jdbc.sql("""
-                        INSERT INTO orders (order_id, product_id, quantity, amount, status, payment_attempts)
-                        VALUES (:orderId, :productId, :quantity, :amount, :status, :attempts)
+        boolean inserted = jdbc.sql("""
+                        INSERT INTO orders (order_id, product_id, quantity, amount, customer_email, status,
+                                            payment_attempts)
+                        VALUES (:orderId, :productId, :quantity, :amount, :customerEmail, :status, :attempts)
                         ON CONFLICT (order_id) DO NOTHING
                         """)
                 .param("orderId", order.getOrderId())
                 .param("productId", order.getProductId())
                 .param("quantity", order.getQuantity())
                 .param("amount", order.getAmount())
+                .param("customerEmail", order.getCustomerEmail())
                 .param("status", order.getStatus().name())
                 .param("attempts", order.getPaymentAttempts())
                 .update() == 1;
+        if (inserted) {
+            outbox.append(order);
+        }
+        return inserted;
     }
 
     @Override
+    @Transactional
     public void save(Order order) {
         jdbc.sql("""
                         UPDATE orders
@@ -55,6 +70,7 @@ class JdbcOrderRepository implements OrderRepository {
                 .param("paymentMethod", order.getPaymentMethod())
                 .param("deadline", timestamp(order.getPaymentMethodDeadline()))
                 .update();
+        outbox.append(order);
     }
 
     @Override
@@ -84,29 +100,43 @@ class JdbcOrderRepository implements OrderRepository {
     }
 
     @Override
+    @Transactional
     public List<String> expireAwaitingPaymentMethod(Instant now) {
-        return jdbc.sql("""
+        List<Order> expired = jdbc.sql("""
                         UPDATE orders
                            SET status = 'CANCELLED', payment_method_deadline = NULL,
                                stock_release_pending = TRUE, updated_at = now()
                          WHERE status = 'AWAITING_PAYMENT_METHOD' AND payment_method_deadline <= :now
-                        RETURNING order_id
-                        """)
+                        RETURNING
+                        """ + COLUMNS)
                 .param("now", timestamp(now))
-                .query(String.class)
+                .query(JdbcOrderRepository::map)
                 .list();
+        expired.forEach(order -> outbox.append(order, OrderEventType.CANCELLED));
+        return expired.stream().map(Order::getOrderId).toList();
     }
 
     @Override
+    @Transactional
     public void cancelWithPendingStockRelease(String orderId) {
+        boolean wasCancelled = jdbc.sql("SELECT status FROM orders WHERE order_id = :orderId FOR UPDATE")
+                .param("orderId", orderId)
+                .query(String.class)
+                .optional()
+                .map(OrderStatus.CANCELLED.name()::equals)
+                .orElse(true);
         jdbc.sql("""
                         UPDATE orders
                            SET status = 'CANCELLED', payment_method_deadline = NULL,
                                stock_release_pending = TRUE, updated_at = now()
                          WHERE order_id = :orderId
-                        """)
+                        RETURNING
+                        """ + COLUMNS)
                 .param("orderId", orderId)
-                .update();
+                .query(JdbcOrderRepository::map)
+                .optional()
+                .filter(order -> !wasCancelled)
+                .ifPresent(order -> outbox.append(order, OrderEventType.CANCELLED));
     }
 
     @Override
@@ -134,6 +164,7 @@ class JdbcOrderRepository implements OrderRepository {
                 rs.getString("product_id"),
                 rs.getInt("quantity"),
                 rs.getBigDecimal("amount"),
+                rs.getString("customer_email"),
                 OrderStatus.valueOf(rs.getString("status")),
                 rs.getInt("payment_attempts"),
                 rs.getString("payment_method"),

@@ -13,6 +13,13 @@ spring:
     password: ${ORDER_DB_PASSWORD:orders}
     hikari:
       maximum-pool-size: ${ORDER_DB_POOL_SIZE:10}
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5673}
+    username: ${RABBITMQ_USER:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    # O relay do outbox espera a confirmação do broker antes de marcar o evento.
+    publisher-confirm-type: simple
 
 camel:
   springboot:
@@ -35,6 +42,9 @@ order:
     # Chave HMAC do link de troca de pagamento. Em produção venha de um Secret.
     link-secret: ${PAYMENT_LINK_SECRET:dev-only-payment-link-secret-change-me}
     public-url: ${ORDER_PUBLIC_URL:http://localhost:8081}
+  outbox:
+    # Intervalo do relay que publica os eventos do outbox no RabbitMQ.
+    relay-interval: ${OUTBOX_RELAY_INTERVAL:1s}
 
 saga:
   retry:

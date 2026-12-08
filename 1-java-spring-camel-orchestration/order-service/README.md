@@ -27,6 +27,8 @@ Variáveis opcionais:
 - `PAYMENT_METHOD_EXPIRY_CHECK_INTERVAL`: intervalo do job de expiração, padrão `30s`
 - `PAYMENT_LINK_SECRET`: chave que assina o link de troca de pagamento (troque fora do ambiente local)
 - `ORDER_PUBLIC_URL`: endereço usado no link, padrão `http://localhost:8081`
+- `RABBITMQ_HOST` / `RABBITMQ_PORT`: broker dos eventos do pedido, padrão `localhost` / `5673`
+- `OUTBOX_RELAY_INTERVAL`: intervalo do relay que publica o outbox, padrão `1s`
 
 ## Endpoints
 
@@ -36,6 +38,8 @@ Variáveis opcionais:
 - `POST /orders/risk-webhook`: callback usado pelo serviço de risco.
 
 Um checkout pendente retorna HTTP 202 e status `AWAITING_RISK`. O pagamento só é chamado depois do webhook aprovado.
+
+O checkout aceita `customerEmail` (opcional), destinatário das notificações. Cada mudança relevante do pedido gera um evento (`order.received`, `order.confirmed`, `order.payment-action-required`, `order.cancelled`) gravado no outbox e publicado no RabbitMQ; veja [Notificações](../README.md#notificações).
 
 Pagamento recusado ou risco negado retornam HTTP 202 e status `AWAITING_PAYMENT_METHOD`, com `paymentMethodUrl` e `paymentMethodDeadline`. O fluxo está descrito no [README do cenário](../README.md#troca-da-forma-de-pagamento).
 
